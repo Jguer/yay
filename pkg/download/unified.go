@@ -73,6 +73,16 @@ func downloadGitRepo(ctx context.Context, cmdBuilder exe.GitCmdBuilder,
 	return newClone, nil
 }
 
+// PkgbuildRepoClone clones or updates a PKGBUILD repository's git repo into
+// dest/name.
+func PkgbuildRepoClone(ctx context.Context, cmdBuilder exe.GitCmdBuilder,
+	cloneURL, name, dest string,
+) error {
+	_, err := downloadGitRepo(ctx, cmdBuilder, cloneURL, name, dest, false)
+
+	return err
+}
+
 func getURLName(pkg db.IPackage) string {
 	name := pkg.Base()
 	if name == "" {
