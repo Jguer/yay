@@ -60,14 +60,9 @@ func syncInfo(ctx context.Context, run *runtime.Runtime,
 
 	aurS, repoS := packageSlices(pkgS, run.Cfg, dbExecutor)
 
-	if len(repoS) == 0 && len(aurS) == 0 {
-		if run.Cfg.Mode != parser.ModeRepo {
-			aurS = dbExecutor.InstalledRemotePackageNames()
-		}
-
-		if run.Cfg.Mode != parser.ModeAUR {
-			repoS = dbExecutor.InstalledSyncPackageNames()
-		}
+	noTargets := len(repoS) == 0 && len(aurS) == 0
+	if noTargets && run.Cfg.Mode != parser.ModeRepo {
+		aurS = dbExecutor.InstalledRemotePackageNames()
 	}
 
 	if len(aurS) != 0 {
@@ -100,7 +95,8 @@ func syncInfo(ctx context.Context, run *runtime.Runtime,
 		}
 	}
 
-	if len(repoS) != 0 || (len(aurS) == 0 && len(repoS) == 0) {
+	// Without targets, let pacman -Si list every sync package itself.
+	if len(repoS) != 0 || (noTargets && run.Cfg.Mode != parser.ModeAUR) {
 		arguments := cmdArgs.Copy()
 		arguments.ClearTargets()
 		arguments.AddTarget(repoS...)
