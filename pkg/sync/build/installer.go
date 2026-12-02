@@ -22,7 +22,11 @@ import (
 
 type (
 	PostInstallHookFunc func(ctx context.Context) error
-	Installer           struct {
+	builtPackageBase    struct {
+		paths map[string]string
+		files map[string]os.FileInfo
+	}
+	Installer struct {
 		dbExecutor           db.Executor
 		postInstallHooks     []PostInstallHookFunc
 		failedAndIgnored     map[string]error
@@ -109,10 +113,11 @@ func (installer *Installer) Install(ctx context.Context,
 	installer.log.Debugln("origTargets:", installer.origTargets)
 
 	// Reorganize targets into layers of dependencies
+	builtThisInstall := make(map[string]builtPackageBase)
 	var errs []error
 	for i, v := range slices.Backward(targets) {
 		lastLayer := i == 0
-		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, lastLayer, excluded)
+		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, builtThisInstall, lastLayer, excluded)
 		if errI == nil && lastLayer {
 			// success after rollups
 			return nil
@@ -147,6 +152,7 @@ func (installer *Installer) handleLayer(ctx context.Context,
 	cmdArgs *parser.Arguments,
 	layer map[string]*dep.InstallInfo,
 	pkgBuildDirs map[string]string,
+	builtThisInstall map[string]builtPackageBase,
 	lastLayer bool,
 	excluded []string,
 ) error {
@@ -221,7 +227,7 @@ func (installer *Installer) handleLayer(ctx context.Context,
 	}
 
 	errAur := installer.installAURPackages(ctx, cmdArgs, aurDeps, aurExp,
-		aurOrigTargetBases, nameToBaseMap, pkgBuildDirs, true, lastLayer,
+		aurOrigTargetBases, nameToBaseMap, pkgBuildDirs, builtThisInstall, true, lastLayer,
 		installer.appendNoConfirm())
 
 	return errAur
@@ -231,6 +237,7 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 	cmdArgs *parser.Arguments,
 	aurDepNames, aurExpNames, aurOrigTargetBases mapset.Set[string],
 	nameToBase, pkgBuildDirsByBase map[string]string,
+	builtThisInstall map[string]builtPackageBase,
 	installIncompatible bool,
 	lastLayer bool,
 	noConfirm bool,
@@ -241,6 +248,7 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 	}
 
 	builtPkgDests := make(map[string]map[string]string)
+	needed := cmdArgs.ExistsArg("needed")
 	deps := make([]string, 0, aurDepNames.Cardinality())
 	exps := make([]string, 0, aurExpNames.Cardinality())
 	pkgArchives := make([]string, 0, len(all))
@@ -250,13 +258,20 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 		dir := pkgBuildDirsByBase[base]
 
 		pkgdests, ok := builtPkgDests[base]
+		if !ok && !needed {
+			// Reuse a sibling archive built during this install, not a
+			// pre-existing archive that a later layer may need to rebuild.
+			previous := builtThisInstall[base]
+			pkgdests, ok = previous.paths, previous.hasUnchangedArchive(name)
+		}
 		if ok {
 			installer.log.Debugln("skipping built pkgbase", base, "package", name)
 		} else {
-			var errMake error
+			delete(builtThisInstall, base)
 			installer.log.Debugln("building pkgbase", base, "package", name)
-			pkgdests, errMake = installer.buildPkg(ctx, dir, base,
-				installIncompatible, cmdArgs.ExistsArg("needed"), aurOrigTargetBases.Contains(base))
+			result, errMake := installer.buildPkg(ctx, dir, base,
+				installIncompatible, needed, aurOrigTargetBases.Contains(base))
+			pkgdests = result.paths
 			builtPkgDests[base] = pkgdests
 			if errMake != nil {
 				if !lastLayer {
@@ -266,6 +281,9 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 				installer.failedAndIgnored[name] = errMake
 				installer.log.Errorln(gotext.Get("error making: %s", base), "-", errMake)
 				continue
+			}
+			if len(result.files) > 0 {
+				builtThisInstall[base] = result
 			}
 		}
 
@@ -308,10 +326,37 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 	return nil
 }
 
+func archiveStats(paths map[string]string) map[string]os.FileInfo {
+	files := make(map[string]os.FileInfo, len(paths))
+	for name, path := range paths {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			files[name] = info
+		}
+	}
+
+	return files
+}
+
+func (base builtPackageBase) hasUnchangedArchive(name string) bool {
+	previous, ok := base.files[name]
+	if !ok {
+		return false
+	}
+
+	current, err := os.Stat(base.paths[name])
+
+	return err == nil && sameArchive(previous, current)
+}
+
+func sameArchive(before, after os.FileInfo) bool {
+	return before != nil && os.SameFile(before, after) &&
+		before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
+}
+
 func (installer *Installer) buildPkg(ctx context.Context,
 	dir, base string,
 	installIncompatible, needed, isTarget bool,
-) (map[string]string, error) {
+) (builtPackageBase, error) {
 	args := []string{"--nobuild", "-f"}
 
 	if !installer.exeCmd.GetKeepSrc() {
@@ -325,14 +370,15 @@ func (installer *Installer) buildPkg(ctx context.Context,
 	// pkgver bump
 	if err := installer.exeCmd.Show(
 		installer.exeCmd.BuildMakepkgCmd(ctx, dir, args...)); err != nil {
-		return nil, err
+		return builtPackageBase{}, err
 	}
 
 	pkgdests, pkgVersion, errList := parsePackageList(ctx, installer.exeCmd, dir)
 	if errList != nil {
-		return nil, errList
+		return builtPackageBase{}, errList
 	}
 
+	var before map[string]os.FileInfo
 	switch {
 	case needed && installer.pkgsAreAlreadyInstalled(pkgdests, pkgVersion) || installer.downloadOnly:
 		args = []string{"--nobuild", "--noextract", "--ignorearch"}
@@ -342,6 +388,9 @@ func (installer *Installer) buildPkg(ctx context.Context,
 		args = []string{"--nobuild", "--noextract", "--ignorearch"}
 		installer.log.Warnln(gotext.Get("%s already made -- skipping build", text.Cyan(base+"-"+pkgVersion)))
 	default:
+		if !needed {
+			before = archiveStats(pkgdests)
+		}
 		args = []string{"-f", "--noconfirm", "--noextract", "--noprepare", "--holdver"}
 		if installIncompatible {
 			args = append(args, "--ignorearch")
@@ -356,14 +405,20 @@ func (installer *Installer) buildPkg(ctx context.Context,
 		installer.exeCmd.BuildMakepkgCmd(ctx,
 			dir, args...))
 	if errMake != nil {
-		return nil, errMake
+		return builtPackageBase{}, errMake
 	}
 
-	if installer.downloadOnly {
-		return map[string]string{}, nil
+	result := builtPackageBase{paths: pkgdests}
+	if before != nil {
+		// A successful makepkg command can leave an archive untouched,
+		// for example if the user supplied --noarchive.
+		result.files = archiveStats(pkgdests)
+		maps.DeleteFunc(result.files, func(name string, info os.FileInfo) bool {
+			return sameArchive(before[name], info)
+		})
 	}
 
-	return pkgdests, nil
+	return result, nil
 }
 
 func (installer *Installer) pkgsAreAlreadyInstalled(pkgdests map[string]string, pkgVersion string) bool {

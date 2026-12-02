@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,8 +59,9 @@ func TestInstaller_ForcedRebuildsCachedPackages(t *testing.T) {
 				IsCorrectVersionInstalledFn: func(string, string) bool { return true },
 			}, &exe.MockBuilder{Runner: runner}, &vcs.Mock{}, parser.ModeAny, tc.mode, false, newTestLogger())
 
-			dests, err := installer.buildPkg(t.Context(), dir, "foo", false, tc.needed, tc.isTarget)
+			result, err := installer.buildPkg(t.Context(), dir, "foo", false, tc.needed, tc.isTarget)
 			require.NoError(t, err)
+			require.Empty(t, result.files, "makepkg did not change the archived file")
 			require.Len(t, runner.ShowCalls, 2)
 			buildArgs := runner.ShowCalls[1].Args[0].(*exec.Cmd).Args
 			if tc.wantBuild {
@@ -69,9 +71,9 @@ func TestInstaller_ForcedRebuildsCachedPackages(t *testing.T) {
 				require.Contains(t, buildArgs, "--nobuild")
 			}
 			if tc.needed {
-				require.Empty(t, dests)
+				require.Empty(t, result.paths)
 			} else {
-				require.Equal(t, map[string]string{"foo": archive}, dests)
+				require.Equal(t, map[string]string{"foo": archive}, result.paths)
 			}
 		})
 	}
@@ -788,17 +790,13 @@ func TestInstaller_InstallSplitPackage(t *testing.T) {
 	require.NoError(t, f.Close())
 
 	type testCase struct {
-		desc        string
 		wantShow    []string
 		wantCapture []string
 		targets     []map[string]*dep.InstallInfo
 	}
 
-	tmpDir := t.TempDir()
-
-	testCases := []testCase{
-		{
-			desc: "jellyfin",
+	newTestCase := func(tmpDir string) testCase {
+		return testCase{
 			targets: []map[string]*dep.InstallInfo{
 				{"jellyfin": {
 					Source:      dep.AUR,
@@ -851,22 +849,50 @@ func TestInstaller_InstallSplitPackage(t *testing.T) {
 				"makepkg -f -c --noconfirm --noextract --noprepare --holdver --ignorearch",
 				"pacman -U --config /etc/pacman.conf -- /testdir/jellyfin-web-10.8.4-1-x86_64.pkg.tar.zst /testdir/jellyfin-server-10.8.4-1-x86_64.pkg.tar.zst",
 				"pacman -D -q --asdeps --config /etc/pacman.conf -- jellyfin-server jellyfin-web",
-				"makepkg --nobuild -f -C --ignorearch",
-				"makepkg -c --nobuild --noextract --ignorearch",
 				"pacman -U --config /etc/pacman.conf -- /testdir/jellyfin-10.8.4-1-x86_64.pkg.tar.zst",
 				"pacman -D -q --asexplicit --config /etc/pacman.conf -- jellyfin",
 			},
-			wantCapture: []string{"makepkg --packagelist", "makepkg --packagelist"},
-		},
+			wantCapture: []string{"makepkg --packagelist"},
+		}
 	}
 
-	for _, tc := range testCases {
-		t.Run(tc.desc, func(td *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		prebuilt   bool
+		removeNext bool
+		replace    bool
+		mode       parser.RebuildMode
+	}{
+		{name: "fresh build", mode: parser.RebuildModeNo},
+		{name: "removed sibling archive", removeNext: true, mode: parser.RebuildModeNo},
+		{name: "replaced sibling archive", removeNext: true, replace: true, mode: parser.RebuildModeAll},
+		{name: "prebuilt dependency then forced target", prebuilt: true, mode: parser.RebuildModeYes},
+	} {
+		t.Run(scenario.name, func(td *testing.T) {
 			td.Parallel()
+			tmpDir := td.TempDir()
+			tc := newTestCase(tmpDir)
 			pkgTars := []string{
 				tmpDir + "/jellyfin-10.8.4-1-x86_64.pkg.tar.zst",
 				tmpDir + "/jellyfin-web-10.8.4-1-x86_64.pkg.tar.zst",
 				tmpDir + "/jellyfin-server-10.8.4-1-x86_64.pkg.tar.zst",
+			}
+
+			writeArchives := func() {
+				for _, pkgTar := range pkgTars {
+					require.NoError(td, os.WriteFile(pkgTar, nil, 0o600))
+				}
+			}
+			if scenario.prebuilt {
+				writeArchives()
+				tc.wantShow[3] = "makepkg -c --nobuild --noextract --ignorearch"
+			}
+			if scenario.prebuilt || scenario.removeNext {
+				tc.wantShow = append(tc.wantShow[:6:6], append([]string{
+					"makepkg --nobuild -f -C --ignorearch",
+					"makepkg -f -c --noconfirm --noextract --noprepare --holdver --ignorearch",
+				}, tc.wantShow[6:]...)...)
+				tc.wantCapture = append(tc.wantCapture, "makepkg --packagelist")
 			}
 
 			captureOverride := func(cmd *exec.Cmd) (stdout string, stderr string, err error) {
@@ -876,11 +902,13 @@ func TestInstaller_InstallSplitPackage(t *testing.T) {
 			i := 0
 			showOverride := func(cmd *exec.Cmd) error {
 				i++
-				if i == 4 {
-					for _, pkgTar := range pkgTars {
-						f, err := os.OpenFile(pkgTar, os.O_RDONLY|os.O_CREATE, 0o666)
-						require.NoError(td, err)
-						require.NoError(td, f.Close())
+				if slices.Contains(cmd.Args, "--holdver") {
+					writeArchives()
+				}
+				if scenario.removeNext && i == 6 {
+					require.NoError(td, os.Remove(pkgTars[0]))
+					if scenario.replace {
+						require.NoError(td, os.WriteFile(pkgTars[0], []byte("replacement"), 0o600))
 					}
 				}
 				return nil
@@ -904,7 +932,7 @@ func TestInstaller_InstallSplitPackage(t *testing.T) {
 			cmdBuilder.Runner = mockRunner
 
 			installer := NewInstaller(mockDB, cmdBuilder, &vcs.Mock{}, parser.ModeAny,
-				parser.RebuildModeNo, false, newTestLogger())
+				scenario.mode, false, newTestLogger())
 
 			cmdArgs := parser.MakeArguments()
 			cmdArgs.AddTarget("jellyfin")
