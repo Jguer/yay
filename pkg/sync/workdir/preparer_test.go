@@ -3,6 +3,7 @@
 package workdir
 
 import (
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Jguer/yay/v13/pkg/runtime"
 	"github.com/Jguer/yay/v13/pkg/settings"
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
 	"github.com/Jguer/yay/v13/pkg/text"
@@ -101,4 +103,37 @@ func TestShouldCleanMakeDepsDownloadOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestShouldCleanAURDirsSkipsLocalPKGBUILDs(t *testing.T) {
+	t.Parallel()
+
+	builder := &fakeWorkdirCmdBuilder{}
+	run := &runtime.Runtime{Logger: newTestLogger(), CmdBuilder: builder}
+
+	preparer := NewPreparer(nil, nil, &settings.Configuration{CleanAfter: true}, newTestLogger())
+	preparer.aurBuildDirs = map[string]string{"aur-pkg": "/cache/yay/aur-pkg"}
+
+	hook := preparer.ShouldCleanAURDirs(run, map[string]string{
+		"aur-pkg":   "/cache/yay/aur-pkg",
+		"local-pkg": "/home/user/pkgbuilds/local-pkg",
+	})
+	require.NotNil(t, hook)
+	require.NoError(t, hook(context.Background()))
+
+	// only the AUR clone is reset and cleaned
+	assert.Len(t, builder.captureCalls, 1)
+	assert.Len(t, builder.showCalls, 1)
+}
+
+func TestShouldCleanAURDirsOnlyLocalPKGBUILDs(t *testing.T) {
+	t.Parallel()
+
+	preparer := NewPreparer(nil, nil, &settings.Configuration{CleanAfter: true}, newTestLogger())
+	preparer.aurBuildDirs = map[string]string{}
+
+	hook := preparer.ShouldCleanAURDirs(nil, map[string]string{
+		"local-pkg": "/home/user/pkgbuilds/local-pkg",
+	})
+	assert.Nil(t, hook)
 }
