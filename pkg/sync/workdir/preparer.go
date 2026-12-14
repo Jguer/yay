@@ -50,6 +50,9 @@ type Preparer struct {
 	log             *text.Logger
 
 	makeDeps []string
+	// aurBuildDirs holds the AUR clones in BuildDir. Local PKGBUILD
+	// directories are left out so their git state is never touched.
+	aurBuildDirs map[string]string
 }
 
 func NewPreparerWithoutHooks(dbExecutor db.Executor, cmdBuilder exe.ICmdBuilder,
@@ -98,14 +101,21 @@ func NewPreparer(dbExecutor db.Executor, cmdBuilder exe.ICmdBuilder,
 }
 
 func (preper *Preparer) ShouldCleanAURDirs(run *runtime.Runtime, pkgBuildDirs map[string]string) build.PostInstallHookFunc {
-	if !preper.cfg.CleanAfter || len(pkgBuildDirs) == 0 {
+	aurDirs := make(map[string]string, len(pkgBuildDirs))
+	for base, dir := range pkgBuildDirs {
+		if preper.aurBuildDirs[base] == dir {
+			aurDirs[base] = dir
+		}
+	}
+
+	if !preper.cfg.CleanAfter || len(aurDirs) == 0 {
 		return nil
 	}
 
-	preper.log.Debugln("added post install hook to clean up AUR dirs", pkgBuildDirs)
+	preper.log.Debugln("added post install hook to clean up AUR dirs", aurDirs)
 
 	return func(ctx context.Context) error {
-		cleanAfter(ctx, run, run.CmdBuilder, pkgBuildDirs)
+		cleanAfter(ctx, run, run.CmdBuilder, aurDirs)
 		return nil
 	}
 }
@@ -191,6 +201,7 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 ) (map[string]string, error) {
 	aurBasesToClone := mapset.NewThreadUnsafeSet[string]()
 	pkgBuildDirsByBase := make(map[string]string, len(targets))
+	preper.aurBuildDirs = make(map[string]string, len(targets))
 
 	for _, layer := range targets {
 		for _, info := range layer {
@@ -202,6 +213,7 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 					aurBasesToClone.Add(pkgBase)
 				}
 				pkgBuildDirsByBase[pkgBase] = pkgBuildDir
+				preper.aurBuildDirs[pkgBase] = pkgBuildDir
 			case dep.SrcInfo:
 				pkgBase := info.AURBase
 				pkgBuildDirsByBase[pkgBase] = info.SrcinfoPath
@@ -219,7 +231,7 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 		return pkgBuildDirsByBase, nil
 	}
 
-	if err := mergePkgbuilds(ctx, preper.cmdBuilder, pkgBuildDirsByBase); err != nil {
+	if err := mergePkgbuilds(ctx, preper.cmdBuilder, preper.aurBuildDirs); err != nil {
 		return nil, err
 	}
 
