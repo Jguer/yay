@@ -3,6 +3,7 @@
 package upgrade
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"strings"
@@ -225,6 +226,59 @@ func Test_upDevel(t *testing.T) {
 				text.NewLogger(io.Discard, os.Stderr, strings.NewReader(""), false, "test"),
 				tt.args.remote, tt.args.aurdata, tt.args.cached)
 			assert.ElementsMatch(t, tt.want.Up, got.Up)
+		})
+	}
+}
+
+func Test_upDevelWarnsWithoutVCSInfo(t *testing.T) {
+	t.Parallel()
+
+	remote := map[string]alpm.Package{
+		"hello": &mock.Package{PName: "hello", PVersion: "2.0.0"},
+	}
+	aurdata := map[string]*aur.Pkg{"hello": {Version: "2.0.0", Name: "hello"}}
+
+	tests := []struct {
+		name     string
+		remote   map[string]alpm.Package
+		cached   vcs.Store
+		wantWarn bool
+	}{
+		{
+			name:     "warns when vcs info store is empty",
+			remote:   remote,
+			cached:   &vcs.Mock{},
+			wantWarn: true,
+		},
+		{
+			name:   "no warning when vcs info exists",
+			remote: remote,
+			cached: &vcs.Mock{
+				OriginsByPackage: map[string]vcs.OriginInfoByURL{"hello": {}},
+			},
+			wantWarn: false,
+		},
+		{
+			name:     "no warning without foreign packages",
+			remote:   map[string]alpm.Package{},
+			cached:   &vcs.Mock{},
+			wantWarn: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			UpDevel(t.Context(),
+				text.NewLogger(&buf, io.Discard, strings.NewReader(""), false, "test"),
+				tt.remote, aurdata, tt.cached)
+
+			if tt.wantWarn {
+				assert.Contains(t, buf.String(), "--gendb")
+			} else {
+				assert.NotContains(t, buf.String(), "--gendb")
+			}
 		})
 	}
 }
