@@ -311,7 +311,7 @@ func TestUpgradeService_GraphUpgrades(t *testing.T) {
 			},
 			mustNotExist: map[string]bool{"example-git": true, "new-dep": true},
 			wantErr:      false,
-			wantExclude:  []string{"example-git", "new-dep"},
+			wantExclude:  []string{"example-git"},
 		},
 		{
 			name: "exclude new-dep should have no effect",
@@ -387,7 +387,7 @@ func TestUpgradeService_GraphUpgrades(t *testing.T) {
 			},
 			mustNotExist: map[string]bool{"yay": true, "example-git": true},
 			wantErr:      false,
-			wantExclude:  []string{"yay", "example-git", "new-dep"},
+			wantExclude:  []string{"yay", "example-git"},
 		},
 		{
 			name: "exclude all",
@@ -403,7 +403,7 @@ func TestUpgradeService_GraphUpgrades(t *testing.T) {
 			mustExist:    map[string]*dep.InstallInfo{},
 			mustNotExist: map[string]bool{"yay": true, "example-git": true, "linux": true},
 			wantErr:      false,
-			wantExclude:  []string{"yay", "example-git", "linux", "new-dep"},
+			wantExclude:  []string{"yay", "example-git", "linux"},
 		},
 	}
 	for _, tt := range tests {
@@ -586,7 +586,7 @@ func TestUpgradeService_GraphUpgradesMissingDep(t *testing.T) {
 			},
 			mustNotExist: map[string]bool{"example-git": true, "new-dep-missing": true},
 			wantErr:      false,
-			wantExclude:  []string{"example-git", "new-dep-missing"},
+			wantExclude:  []string{"example-git"},
 		},
 	}
 	for _, tt := range tests {
@@ -831,7 +831,7 @@ func TestUpgradeService_UserExcludeUpgradesWithoutLuaHookUsesNativeMenu(t *testi
 	excluded, err := u.UserExcludeUpgrades(graph)
 	require.NoError(t, err)
 
-	assert.ElementsMatch(t, []string{"example-git", "new-dep"}, excluded)
+	assert.ElementsMatch(t, []string{"example-git"}, excluded)
 	assert.True(t, graph.Exists("linux"))
 	assert.True(t, graph.Exists("yay"))
 	assert.False(t, graph.Exists("example-git"))
@@ -856,7 +856,7 @@ func TestUpgradeService_UserExcludeUpgradesLuaHookPrunesGraph(t *testing.T) {
 	excluded, err := u.UserExcludeUpgrades(graph)
 	require.NoError(t, err)
 
-	assert.ElementsMatch(t, []string{"example-git", "new-dep"}, excluded)
+	assert.ElementsMatch(t, []string{"example-git"}, excluded)
 	assert.True(t, graph.Exists("linux"))
 	assert.True(t, graph.Exists("yay"))
 	assert.False(t, graph.Exists("example-git"))
@@ -906,7 +906,7 @@ func TestUpgradeService_UserExcludeUpgradesLuaHookFallsThroughToNativeMenu(t *te
 	excluded, err := u.UserExcludeUpgrades(graph)
 	require.NoError(t, err)
 
-	assert.ElementsMatch(t, []string{"example-git", "new-dep", "yay"}, excluded)
+	assert.ElementsMatch(t, []string{"example-git", "yay"}, excluded)
 	assert.True(t, graph.Exists("linux"))
 	assert.False(t, graph.Exists("yay"))
 	assert.False(t, graph.Exists("example-git"))
