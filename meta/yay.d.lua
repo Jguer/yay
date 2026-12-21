@@ -274,13 +274,19 @@
 ---@field version? string
 ---@field description? string
 
+---@class yay.ProviderUpdate
+---@field name string Identifier passed to update.
+---@field local_version? string
+---@field version? string
+
 ---@class yay.ProviderOpts
 ---@field noconfirm boolean
 
 ---@class yay.Provider
 ---@field search? fun(terms: string[]): yay.ProviderPackage[]?
----@field install? fun(names: string[], opts: yay.ProviderOpts) Required unless the provider only has update.
----@field update? fun(opts: yay.ProviderOpts)
+---@field install? fun(names: string[], opts: yay.ProviderOpts) Required unless the provider only updates.
+---@field outdated? fun(): yay.ProviderUpdate[]? Required with update.
+---@field update? fun(names: string[], opts: yay.ProviderOpts) Required with outdated.
 
 -- The yay global
 

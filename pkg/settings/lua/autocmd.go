@@ -215,7 +215,7 @@ func (e *Engine) RunUpgradeSelect(event *UpgradeSelectEvent) (UpgradeSelectResul
 
 	validExcludes := mapset.NewThreadUnsafeSetWithSize[string](len(event.Upgrades))
 	for i := range event.Upgrades {
-		validExcludes.Add(event.Upgrades[i].Name)
+		validExcludes.Add(e.upgradeRef(&event.Upgrades[i]))
 	}
 
 	seenExcludes := mapset.NewThreadUnsafeSet[string]()
@@ -249,6 +249,16 @@ func (e *Engine) RunUpgradeSelect(event *UpgradeSelectEvent) (UpgradeSelectResul
 	}
 
 	return result, nil
+}
+
+// upgradeRef is how hooks name an upgrade: provider packages are qualified
+// because a pacman package can have the same name.
+func (e *Engine) upgradeRef(pkg *UpgradeSelectPackage) string {
+	if e.Provider(pkg.Repository) != nil {
+		return pkg.Repository + "/" + pkg.Name
+	}
+
+	return pkg.Name
 }
 
 func (e *Engine) newEventTable(eventName string) (eventTable, data *glua.LTable) {

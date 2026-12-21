@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	alpm "github.com/Jguer/dyalpm"
 	"github.com/leonelquinteros/gotext"
 
 	"github.com/Jguer/yay/v13/pkg/db"
@@ -13,6 +14,7 @@ import (
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
 	"github.com/Jguer/yay/v13/pkg/sync/build"
 	"github.com/Jguer/yay/v13/pkg/text"
+	"github.com/Jguer/yay/v13/pkg/upgrade"
 )
 
 // checkProviderNames rejects providers that would shadow a repository in
@@ -45,12 +47,16 @@ func syncInstallWithProviders(ctx context.Context, run *runtime.Runtime,
 	skipProviders := run.Cfg.Mode != parser.ModeAny || cmdArgs.ExistsArg("w", "downloadonly")
 
 	if len(external) == 0 {
-		err := syncInstall(ctx, run, cmdArgs, dbExecutor)
 		if skipProviders || len(cmdArgs.Targets) > 0 || !cmdArgs.ExistsArg("u", "sysupgrade") {
+			return syncInstall(ctx, run, cmdArgs, dbExecutor, nil)
+		}
+
+		upgrades, outdatedErr := outdatedProviders(ctx, run)
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		return updateProviders(ctx, run, err)
+		return errors.Join(syncInstall(ctx, run, cmdArgs, dbExecutor, upgrades), outdatedErr)
 	}
 
 	if skipProviders {
@@ -61,7 +67,7 @@ func syncInstallWithProviders(ctx context.Context, run *runtime.Runtime,
 		nativeArgs := cmdArgs.Copy()
 		nativeArgs.Targets = native
 
-		if err := syncInstall(ctx, run, nativeArgs, dbExecutor); err != nil {
+		if err := syncInstall(ctx, run, nativeArgs, dbExecutor, nil); err != nil {
 			return err
 		}
 	}
@@ -96,28 +102,72 @@ func splitProviderTargets(engine *lua.Engine, targets []string) (native []string
 	return native, external
 }
 
+// outdatedProviders lists pending provider updates. Providers that fail are
+// left out, so nothing is updated without having been offered in the menu.
+func outdatedProviders(ctx context.Context, run *runtime.Runtime) ([]upgrade.Upgrade, error) {
+	var (
+		upgrades []upgrade.Upgrade
+		errs     []error
+	)
+
+	for _, provider := range run.Lua.Providers() {
+		if !provider.CanUpdate() {
+			continue
+		}
+
+		run.Logger.OperationInfoln(gotext.Get("Searching %s for updates...", provider.Name))
+
+		pkgs, err := provider.Outdated(ctx)
+		if err != nil {
+			run.Logger.Warnln(err)
+			errs = append(errs, err)
+
+			continue
+		}
+
+		for _, pkg := range pkgs {
+			upgrades = append(upgrades, upgrade.Upgrade{
+				Name:          pkg.Name,
+				Repository:    provider.Name,
+				LocalVersion:  pkg.LocalVersion,
+				RemoteVersion: pkg.Version,
+				Reason:        alpm.PkgReasonExplicit,
+			})
+		}
+	}
+
+	return upgrades, errors.Join(errs...)
+}
+
 // updateProviders attempts every provider even if one fails. It does nothing
 // when the native upgrade stopped early: that includes the user declining it.
-func updateProviders(ctx context.Context, run *runtime.Runtime, nativeErr error) error {
+func updateProviders(ctx context.Context, run *runtime.Runtime,
+	upgrades []upgrade.Upgrade, nativeErr error,
+) error {
 	var failedBuilds *build.FailedIgnoredPkgError
-	if nativeErr != nil && !errors.As(nativeErr, &failedBuilds) {
+	if len(upgrades) == 0 || (nativeErr != nil && !errors.As(nativeErr, &failedBuilds)) {
 		return nativeErr
+	}
+
+	names := make(map[string][]string)
+	for i := range upgrades {
+		names[upgrades[i].Repository] = append(names[upgrades[i].Repository], upgrades[i].Name)
 	}
 
 	errs := []error{nativeErr}
 
 	for _, provider := range run.Lua.Providers() {
+		if len(names[provider.Name]) == 0 {
+			continue
+		}
+
 		if err := ctx.Err(); err != nil {
 			errs = append(errs, err)
 			break
 		}
 
-		if !provider.CanUpdate() {
-			continue
-		}
-
-		run.Logger.OperationInfoln(gotext.Get("Updating %s packages...", text.Cyan(provider.Name)))
-		errs = append(errs, provider.Update(ctx, settings.NoConfirm))
+		run.Logger.OperationInfoln(gotext.Get("Updating %s packages...", provider.Name))
+		errs = append(errs, provider.Update(ctx, names[provider.Name], settings.NoConfirm))
 	}
 
 	return errors.Join(errs...)

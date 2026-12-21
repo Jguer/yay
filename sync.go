@@ -22,6 +22,7 @@ func syncInstall(ctx context.Context,
 	run *runtime.Runtime,
 	cmdArgs *parser.Arguments,
 	dbExecutor db.Executor,
+	providerUpgrades []upgrade.Upgrade,
 ) error {
 	aurCache := run.AURClient
 	refreshArg := cmdArgs.ExistsArg("y", "refresh")
@@ -67,6 +68,7 @@ func syncInstall(ctx context.Context,
 			grapher, aurCache, dbExecutor, run.VCSStore,
 			run.Cfg, settings.NoConfirm, run.Logger.Child("upgrade"))
 		upService.SetLua(run.Lua)
+		upService.ProviderUpgrades = providerUpgrades
 
 		graph, errSysUp = upService.GraphUpgrades(ctx,
 			graph, cmdArgs.ExistsDouble("u", "sysupgrade"),
@@ -81,6 +83,8 @@ func syncInstall(ctx context.Context,
 		if errSysUp != nil {
 			return errSysUp
 		}
+
+		providerUpgrades = upService.ProviderUpgrades
 	}
 
 	opService := sync.NewOperationService(ctx, dbExecutor, run)
@@ -96,7 +100,8 @@ func syncInstall(ctx context.Context,
 		return err
 	}
 
-	return opService.Run(ctx, run, cmdArgs, targets, excluded)
+	return updateProviders(ctx, run, providerUpgrades,
+		opService.Run(ctx, run, cmdArgs, targets, excluded))
 }
 
 func earlyRefresh(ctx context.Context, cfg *settings.Configuration, cmdBuilder exe.ICmdBuilder, cmdArgs *parser.Arguments) error {

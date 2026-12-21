@@ -27,15 +27,24 @@ import (
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
 	"github.com/Jguer/yay/v13/pkg/sync/build"
 	"github.com/Jguer/yay/v13/pkg/text"
+	"github.com/Jguer/yay/v13/pkg/upgrade"
 	"github.com/Jguer/yay/v13/pkg/vcs"
 )
 
 const testProviders = `
 	yay.register_provider("brew", {
 		install = function(names) yay.run({ "brew", "install", unpack(names) }) end,
-		update = function() yay.run({ "brew", "upgrade" }) end,
+		outdated = function() return {{ name = "a", local_version = "1", version = "2" }, { name = "b" }} end,
+		update = function(names) yay.run({ "brew", "upgrade", unpack(names) }) end,
 	})
-	yay.register_provider("fw", { update = function() yay.run({ "fw", "update" }) end })
+	yay.register_provider("fw", {
+		outdated = function() return {{ name = "bios" }} end,
+		update = function(names) yay.run({ "fw", "update", unpack(names) }) end,
+	})
+	yay.register_provider("idle", {
+		outdated = function() return {} end,
+		update = function() yay.run({ "idle" }) end,
+	})
 `
 
 // newProviderRuntime returns a runtime and the commands it has shown so far.
@@ -144,12 +153,29 @@ func TestSyncInstallWithProviderTargets(t *testing.T) {
 func TestSyncUpgradeRunsProviderUpdates(t *testing.T) {
 	t.Parallel()
 
+	const brokenOutdated = `yay.register_provider("broken", {
+		outdated = function() error("offline") end,
+		update = function() yay.run({ "broken" }) end,
+	})`
+
+	all := []string{"brew upgrade a b", "fw update bios"}
+
 	for name, tt := range map[string]struct {
-		mode  parser.TargetMode
-		flags []string
-		want  []string
+		mode    parser.TargetMode
+		flags   []string
+		input   string
+		script  string
+		want    []string
+		wantErr string
 	}{
-		"-Su":        {flags: []string{"S", "u"}, want: []string{"brew upgrade", "fw update"}},
+		"-Su":                 {flags: []string{"S", "u"}, input: "\n", want: all},
+		"exclude by number":   {flags: []string{"S", "u"}, input: "3\n", want: []string{"brew upgrade b", "fw update bios"}},
+		"exclude by provider": {flags: []string{"S", "u"}, input: "brew\n", want: []string{"fw update bios"}},
+		"exclude everything":  {flags: []string{"S", "u"}, input: "1-3\n", want: []string{}},
+		"failed outdated": {
+			flags: []string{"S", "u"}, input: "\n", script: brokenOutdated,
+			want: all, wantErr: "offline",
+		},
 		"-Suw":       {flags: []string{"S", "u", "w"}, want: []string{}},
 		"-Su --aur":  {mode: parser.ModeAUR, flags: []string{"S", "u"}, want: []string{}},
 		"-Su --repo": {mode: parser.ModeRepo, flags: []string{"S", "u"}, want: []string{}},
@@ -158,6 +184,8 @@ func TestSyncUpgradeRunsProviderUpdates(t *testing.T) {
 			t.Parallel()
 
 			run, shown := newProviderRuntime(t, "")
+			require.NoError(t, run.Lua.L.DoString(tt.script))
+			run.Logger = text.NewLogger(io.Discard, io.Discard, strings.NewReader(tt.input), false, "test")
 			run.Cfg.Mode = tt.mode
 			run.VCSStore = &vcs.Mock{}
 			run.AURClient = &mockaur.MockAUR{GetFn: func(context.Context, *aur.Query) ([]aur.Pkg, error) {
@@ -167,12 +195,17 @@ func TestSyncUpgradeRunsProviderUpdates(t *testing.T) {
 			args := parser.MakeArguments()
 			require.NoError(t, args.AddArg(tt.flags...))
 
-			require.NoError(t, syncInstallWithProviders(t.Context(), run, args, &mock.DBExecutor{
+			err := syncInstallWithProviders(t.Context(), run, args, &mock.DBExecutor{
 				InstalledRemotePackagesFn:     func() map[string]alpm.Package { return nil },
 				InstalledRemotePackageNamesFn: func() []string { return nil },
 				ReposFn:                       func() []string { return nil },
 				SyncUpgradesFn:                func(bool) (map[string]db.SyncUpgrade, error) { return nil, nil },
-			}))
+			})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
 			assert.Equal(t, tt.want, shown())
 		})
 	}
@@ -184,7 +217,10 @@ func TestUpdateProviders(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	all := []string{"brew upgrade", "fw update"}
+	upgrades := []upgrade.Upgrade{
+		{Repository: "brew", Name: "a"}, {Repository: "brew", Name: "b"}, {Repository: "fw", Name: "bios"},
+	}
+	all := []string{"brew upgrade a b", "fw update bios"}
 
 	for name, tt := range map[string]struct {
 		ctx       context.Context
@@ -208,7 +244,7 @@ func TestUpdateProviders(t *testing.T) {
 			}
 
 			run, shown := newProviderRuntime(t, tt.fail)
-			err := updateProviders(ctx, run, tt.nativeErr)
+			err := updateProviders(ctx, run, upgrades, tt.nativeErr)
 			assert.Equal(t, tt.wantErr, err != nil, "%v", err)
 			assert.Equal(t, tt.want, shown())
 		})

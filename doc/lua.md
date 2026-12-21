@@ -171,21 +171,29 @@ yay.register_provider("brew", {
     yay.run({ "brew", "install", unpack(names) })
   end,
 
-  -- Optional. Update everything.
-  update = function(opts)
-    yay.run({ "brew", "upgrade" })
+  -- Optional, together with update. Return the pending updates.
+  outdated = function()
+    return {
+      { name = "firefox", local_version = "127.0", version = "128.0" },
+    }
+  end,
+
+  -- names are the updates left after exclusions. It is never empty.
+  update = function(names, opts)
+    yay.run({ "brew", "upgrade", unpack(names) })
   end,
 })
 ```
 
 `opts.noconfirm` is `true` when yay runs with `--noconfirm`. `install` may be
-left out only by a provider that has nothing but `update`.
+left out only by a provider that has nothing but `outdated` and `update`.
 
-In a search result, `name` is required and must be the identifier `install`
-expects. `version` and `description` are optional strings.
+In both result lists, `name` is required and must be the identifier `install`
+and `update` expect. The other fields are optional strings.
 
-Provider names may contain letters, digits, `.`, `_` and `-`. They cannot be
-`aur` or match a pacman or PKGBUILD repository.
+Provider names start with a lowercase letter, followed by lowercase letters,
+digits, `.`, `_` or `-`. They cannot be `aur` or match a pacman or PKGBUILD
+repository.
 
 ### What each command does
 
@@ -194,10 +202,15 @@ Provider names may contain letters, digits, `.`, `_` and `-`. They cannot be
 | `yay foo`, `yay -Ss foo` | Searched. Results are listed after the repositories and the AUR, in registration order. |
 | `yay -S brew/foo` | Installs `foo` with `brew` only. |
 | `yay -S foo brew/bar` | Installs `foo` natively, then `bar` with `brew`. Stops at the first error. |
-| `yay`, `yay -Syu`, `yay -Su` | Runs the native upgrade, then every `update`. |
+| `yay`, `yay -Syu`, `yay -Su` | Lists `outdated` packages in the upgrade menu, runs the native upgrade, then each `update`. |
 
 Providers are skipped with `--aur`, `--repo` and `--downloadonly`, and by
 `yay -Ssq`, whose bare names could not be traced back to a provider.
+
+Provider updates are at the top of the upgrade menu and can be excluded by
+number or by provider name. The package manager may still update an excluded
+package if one you kept depends on it. If `outdated` fails, that provider is not
+updated.
 
 Upgrades are not a single transaction. A failing `update` does not stop the
 next provider, and neither do AUR packages that fail to build. If the native
@@ -205,9 +218,9 @@ upgrade stops for any other reason, including you declining it, no provider
 runs. yay exits with an error if anything failed.
 
 A failed search is reported and the other results are still shown. Each
-`search` is stopped after 30 seconds.
+`search` and `outdated` is stopped after 30 seconds.
 
-`-R`, `-Q` and `-Si` do not know about providers. Use the package manager's own
+`-R`, `-Q` (including `-Qu`) and `-Si` do not know about providers. Use the package manager's own
 commands for those.
 
 ### Running commands
@@ -317,7 +330,8 @@ Returned exclusions must name packages from `event.data.upgrades`. Unknown
 names are treated as hook errors so typos do not silently upgrade the wrong
 package. Pulled dependencies are visible in `event.data.pulled_dependencies`,
 but they are removed only when pruning an excluded upgrade candidate requires
-it.
+it. Provider packages have the provider name as `repository`; exclude them as
+`"repository/name"`, for example `"brew/firefox"`.
 
 ### UpgradeSelect event
 

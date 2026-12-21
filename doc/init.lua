@@ -164,5 +164,8 @@ yay.opt.double_confirm = true
 --
 -- yay.register_provider("brew", {
 --   install = function(names, opts) yay.run({ "brew", "install", unpack(names) }) end,
---   update = function(opts) yay.run({ "brew", "upgrade" }) end,
+--   outdated = function()
+--     return { { name = "firefox", local_version = "127.0", version = "128.0" } }
+--   end,
+--   update = function(names, opts) yay.run({ "brew", "upgrade", unpack(names) }) end,
 -- })

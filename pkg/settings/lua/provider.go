@@ -12,9 +12,11 @@ import (
 	glua "github.com/yuin/gopher-lua"
 )
 
-const providerSearchTimeout = 30 * time.Second
+// providerQueryTimeout bounds the callbacks yay waits for before showing a menu.
+const providerQueryTimeout = 30 * time.Second
 
-var providerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+// Lowercase and not a number, so the upgrade menu accepts it as a repo name.
+var providerNameRe = regexp.MustCompile(`^[a-z][a-z0-9._-]*$`)
 
 // Runner is the subset of exe.Runner behind yay.run and yay.capture.
 type Runner interface {
@@ -26,17 +28,20 @@ type Runner interface {
 type Provider struct {
 	Name string
 
-	engine  *Engine
-	search  *glua.LFunction
-	install *glua.LFunction
-	update  *glua.LFunction
+	engine   *Engine
+	search   *glua.LFunction
+	install  *glua.LFunction
+	outdated *glua.LFunction
+	update   *glua.LFunction
 }
 
-// ProviderPackage is a search result. Name is what gets passed to install.
+// ProviderPackage is a search result or a pending update. Name is what gets
+// passed to install and update.
 type ProviderPackage struct {
-	Name        string
-	Version     string
-	Description string
+	Name         string
+	Version      string
+	LocalVersion string
+	Description  string
 }
 
 func (e *Engine) SetRunner(runner Runner) {
@@ -89,6 +94,8 @@ func (e *Engine) registerProvider(state *glua.LState) int {
 			provider.search = fn
 		case "install":
 			provider.install = fn
+		case "outdated":
+			provider.outdated = fn
 		case "update":
 			provider.update = fn
 		default:
@@ -96,8 +103,12 @@ func (e *Engine) registerProvider(state *glua.LState) int {
 		}
 	})
 
+	if (provider.outdated == nil) != (provider.update == nil) {
+		state.ArgError(2, "outdated and update must be set together")
+	}
+
 	if provider.install == nil && (provider.search != nil || provider.update == nil) {
-		state.ArgError(2, "install is required unless the provider only has update")
+		state.ArgError(2, "install is required unless the provider only updates")
 	}
 
 	e.providers = append(e.providers, provider)
@@ -109,30 +120,22 @@ func (p *Provider) CanInstall() bool {
 	return p.install != nil
 }
 
-func (p *Provider) CanUpdate() bool {
-	return p.update != nil
-}
-
 // Search returns nothing when the provider has no search callback.
 func (p *Provider) Search(ctx context.Context, terms []string) ([]ProviderPackage, error) {
 	if p.search == nil {
 		return nil, nil
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, providerSearchTimeout)
-	defer cancel()
+	return p.query(ctx, "search", p.search, p.engine.stringArray(terms))
+}
 
-	value, err := p.call(ctx, p.search, p.engine.stringArray(terms))
-	if err != nil {
-		return nil, err
-	}
+// CanUpdate reports whether the provider has outdated and update callbacks.
+func (p *Provider) CanUpdate() bool {
+	return p.update != nil
+}
 
-	pkgs, err := parseProviderPackages(value)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", p.Name, err)
-	}
-
-	return pkgs, nil
+func (p *Provider) Outdated(ctx context.Context) ([]ProviderPackage, error) {
+	return p.query(ctx, "outdated", p.outdated)
 }
 
 func (p *Provider) Install(ctx context.Context, names []string, noConfirm bool) error {
@@ -141,10 +144,29 @@ func (p *Provider) Install(ctx context.Context, names []string, noConfirm bool) 
 	return err
 }
 
-func (p *Provider) Update(ctx context.Context, noConfirm bool) error {
-	_, err := p.call(ctx, p.update, p.engine.providerOpts(noConfirm))
+func (p *Provider) Update(ctx context.Context, names []string, noConfirm bool) error {
+	_, err := p.call(ctx, p.update, p.engine.stringArray(names), p.engine.providerOpts(noConfirm))
 
 	return err
+}
+
+func (p *Provider) query(ctx context.Context, callback string,
+	fn *glua.LFunction, args ...glua.LValue,
+) ([]ProviderPackage, error) {
+	ctx, cancel := context.WithTimeout(ctx, providerQueryTimeout)
+	defer cancel()
+
+	value, err := p.call(ctx, fn, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	pkgs, err := parseProviderPackages(value)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s: %w", p.Name, callback, err)
+	}
+
+	return pkgs, nil
 }
 
 func (p *Provider) call(ctx context.Context, fn *glua.LFunction, args ...glua.LValue) (glua.LValue, error) {
@@ -183,7 +205,7 @@ func parseProviderPackages(value glua.LValue) ([]ProviderPackage, error) {
 
 	tbl, ok := value.(*glua.LTable)
 	if !ok {
-		return nil, fmt.Errorf("search must return nil or a table, got %s", value.Type())
+		return nil, fmt.Errorf("must return nil or a table, got %s", value.Type())
 	}
 
 	pkgs := make([]ProviderPackage, 0, tbl.Len())
@@ -191,26 +213,27 @@ func parseProviderPackages(value glua.LValue) ([]ProviderPackage, error) {
 	for i := 1; i <= tbl.Len(); i++ {
 		entry, ok := tbl.RawGetInt(i).(*glua.LTable)
 		if !ok {
-			return nil, fmt.Errorf("search result %d must be a table", i)
+			return nil, fmt.Errorf("result %d must be a table", i)
 		}
 
 		var pkg ProviderPackage
 
 		for key, field := range map[string]*string{
-			"name": &pkg.Name, "version": &pkg.Version, "description": &pkg.Description,
+			"name": &pkg.Name, "version": &pkg.Version,
+			"local_version": &pkg.LocalVersion, "description": &pkg.Description,
 		} {
 			switch val := entry.RawGetString(key).(type) {
 			case glua.LString:
 				*field = string(val)
 			case *glua.LNilType:
 			default:
-				return nil, fmt.Errorf("search result %d: %s must be a string", i, key)
+				return nil, fmt.Errorf("result %d: %s must be a string", i, key)
 			}
 		}
 
-		// Names come from remote metadata and end up in install's argv.
+		// Names come from remote metadata and end up in a command's argv.
 		if pkg.Name == "" || strings.HasPrefix(pkg.Name, "-") {
-			return nil, fmt.Errorf("search result %d: invalid name %q", i, pkg.Name)
+			return nil, fmt.Errorf("result %d: invalid name %q", i, pkg.Name)
 		}
 
 		pkgs = append(pkgs, pkg)
@@ -233,7 +256,7 @@ func (e *Engine) luaRun(state *glua.LState) int {
 // and raises only when the command could not run to completion.
 func (e *Engine) luaCapture(state *glua.LState) int {
 	cmd := e.luaCommand(state)
-	// Don't let a grandchild holding stdout outlive the search timeout.
+	// Don't let a grandchild holding stdout outlive the query timeout.
 	cmd.WaitDelay = time.Second
 
 	exitCode := 0
