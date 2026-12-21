@@ -89,6 +89,11 @@ func installLocalPKGBUILD(
 	if err := grapher.SetRebuildMode(ctx, run.Cfg.ReBuild); err != nil {
 		return err
 	}
+
+	if err := attachPkgbuildRepos(ctx, run, grapher, false); err != nil {
+		return err
+	}
+
 	graph, err := grapher.GraphFromSrcInfos(ctx, nil, srcInfos)
 	if err != nil {
 		return err
