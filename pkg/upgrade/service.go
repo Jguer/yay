@@ -328,12 +328,17 @@ func (u *UpgradeService) runUpgradeSelectHook(graph *topo.Graph[string, *dep.Ins
 		return nil, false, err
 	}
 
-	excluded = u.pruneUpgradeNames(graph, result.Exclude)
+	excluded = u.pruneUpgradeNames(graph, allUp, result.Exclude)
 
 	return excluded, result.SkipMenu, nil
 }
 
-func (u *UpgradeService) pruneUpgradeNames(graph *topo.Graph[string, *dep.InstallInfo], names []string) []string {
+func (u *UpgradeService) pruneUpgradeNames(graph *topo.Graph[string, *dep.InstallInfo], allUp UpSlice, names []string) []string {
+	selectable := mapset.NewThreadUnsafeSetWithSize[string](len(allUp.Up))
+	for i := range allUp.Up {
+		selectable.Add(allUp.Up[i].Name)
+	}
+
 	excluded := make([]string, 0, len(names))
 	for _, name := range names {
 		if !graph.Exists(name) {
@@ -341,7 +346,13 @@ func (u *UpgradeService) pruneUpgradeNames(graph *topo.Graph[string, *dep.Instal
 		}
 
 		u.log.Debugln("pruning", name)
-		excluded = append(excluded, graph.Prune(name)...)
+		for _, pruned := range graph.Prune(name) {
+			// Pacman resolves dependencies of repo packages itself. A
+			// dependency dropped from yay's graph may still be needed.
+			if selectable.Contains(pruned) {
+				excluded = append(excluded, pruned)
+			}
+		}
 	}
 
 	return excluded
@@ -360,8 +371,8 @@ func (u *UpgradeService) printUpgradeSelection(allUp UpSlice) {
 	allUp.Print(u.log)
 }
 
-// userExcludeUpgrades asks the user which packages to exclude from the upgrade and
-// removes them from the graph
+// UserExcludeUpgrades prunes the graph based on the user's selection and
+// returns pruned selectable packages to pass to pacman as exclusions.
 func (u *UpgradeService) UserExcludeUpgrades(graph *topo.Graph[string, *dep.InstallInfo]) ([]string, error) {
 	if graph.Len() == 0 {
 		return []string{}, nil
@@ -406,31 +417,24 @@ func (u *UpgradeService) UserExcludeUpgrades(graph *topo.Graph[string, *dep.Inst
 		return excluded, nil
 	}
 
+	var names []string
 	for i := range allUp.Up {
 		up := &allUp.Up[i]
 		upgradeID := len(allUp.Up) - i
 
 		// check if user wants to exclude specific things (true) or include specific things
 		if noIncludes {
-			// exclude repositories mentioned by the user
-			if otherExclude.Contains(up.Repository) {
-				u.log.Debugln("pruning", up.Name)
-				excluded = append(excluded, graph.Prune(up.Name)...)
-			}
-			// exclude packages mentioned by the user
-			if exclude.Get(upgradeID) {
-				u.log.Debugln("pruning", up.Name)
-				excluded = append(excluded, graph.Prune(up.Name)...)
+			if otherExclude.Contains(up.Repository) || exclude.Get(upgradeID) {
+				names = append(names, up.Name)
 			}
 
 			// If the user explicitly wants to include a package/repository, exclude everything else
 		} else if !include.Get(upgradeID) && !otherInclude.Contains(up.Repository) {
-			u.log.Debugln("pruning", up.Name)
-			excluded = append(excluded, graph.Prune(up.Name)...)
+			names = append(names, up.Name)
 		}
 	}
 
-	return excluded, nil
+	return append(excluded, u.pruneUpgradeNames(graph, allUp, names)...), nil
 }
 
 func upgradeSelectEvent(allUp UpSlice) *settingslua.UpgradeSelectEvent {
