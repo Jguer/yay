@@ -21,6 +21,11 @@ func UpDevel(
 	toRemove := make([]string, 0)
 	toUpgrade := UpSlice{Up: make([]Upgrade, 0), Repos: []string{"devel"}}
 
+	if len(remote) > 0 && localCache.Count() == 0 {
+		log.Warnln(gotext.Get("no development package info saved, so no development package will be checked for updates; " +
+			"run 'yay -Y --gendb' once to build it"))
+	}
+
 	for pkgName, pkg := range remote {
 		if localCache.ToUpgrade(ctx, pkgName) {
 			aurPkg, ok := aurdata[pkgName]
