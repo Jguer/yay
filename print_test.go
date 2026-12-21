@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/Jguer/yay/v13/pkg/settings/exe"
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
 	"github.com/Jguer/yay/v13/pkg/text"
+	"github.com/Jguer/yay/v13/pkg/upgrade"
 	"github.com/Jguer/yay/v13/pkg/vcs"
 )
 
@@ -353,4 +355,65 @@ func TestPrintUpdateList(t *testing.T) {
 			assert.ElementsMatch(t, outPkgs, tc.wantPkgs, "Lists of packages should match")
 		})
 	}
+}
+
+func TestPrintUpdateListUsesPkgbuildRepo(t *testing.T) {
+	repoDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "PKGBUILD"), []byte("# test\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".SRCINFO"), []byte(
+		"pkgbase = foo\n\tpkgver = 2\n\tpkgrel = 1\n\tarch = x86_64\n\npkgname = foo\n",
+	), 0o600))
+
+	dbExe := &mock.DBExecutor{
+		AlpmArchitecturesFn:           func() ([]string, error) { return []string{"x86_64"}, nil },
+		InstalledRemotePackageNamesFn: func() []string { return []string{"foo"} },
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{
+				"foo": &mock.Package{PName: "foo", PVersion: "1-1", PReason: alpm.PkgReasonExplicit},
+			}
+		},
+		SyncUpgradesFn: func(bool) (map[string]db.SyncUpgrade, error) {
+			return map[string]db.SyncUpgrade{}, nil
+		},
+		ReposFn:     func() []string { return nil },
+		SetLoggerFn: func(*text.Logger) {},
+	}
+	mockAUR := &mockaur.MockAUR{GetFn: func(_ context.Context, q *aur.Query) ([]aur.Pkg, error) {
+		for _, needle := range q.Needles {
+			assert.NotEqual(t, "foo", needle)
+		}
+
+		return nil, nil
+	}}
+
+	outReader, outWriter, err := os.Pipe()
+	require.NoError(t, err)
+	logger := text.NewLogger(outWriter, io.Discard, strings.NewReader(""), false, "test")
+	run := &runtime.Runtime{
+		Cfg: &settings.Configuration{
+			BuildDir: t.TempDir(),
+			Mode:     parser.ModeAny,
+			PkgbuildRepos: []settings.PkgbuildRepo{{
+				Name:  "local",
+				URL:   "file://" + repoDir,
+				Depth: 1,
+			}},
+		},
+		Logger:     logger,
+		CmdBuilder: &exe.MockBuilder{},
+		AURClient:  mockAUR,
+		VCSStore:   &vcs.Mock{},
+	}
+
+	args := parser.MakeArguments()
+	args.AddArg("Q", "u")
+	err = printUpdateList(t.Context(), run, args, dbExe, false, func(*upgrade.Upgrade) bool { return true })
+
+	require.NoError(t, outWriter.Close())
+	out, readErr := io.ReadAll(outReader)
+	require.NoError(t, readErr)
+	require.NoError(t, err)
+	expected := fmt.Sprintf("%s %s -> %s", text.Bold("foo"),
+		text.Bold(text.Green("1-1")), text.Bold(text.Green("2-1")))
+	assert.Contains(t, string(out), expected)
 }
