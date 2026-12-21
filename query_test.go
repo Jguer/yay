@@ -9,16 +9,19 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Jguer/yay/v13/pkg/db/mock"
 	mockaur "github.com/Jguer/yay/v13/pkg/dep/mock"
+	"github.com/Jguer/yay/v13/pkg/pkgbuildrepo"
 	"github.com/Jguer/yay/v13/pkg/query"
 	"github.com/Jguer/yay/v13/pkg/runtime"
 	"github.com/Jguer/yay/v13/pkg/settings"
 	"github.com/Jguer/yay/v13/pkg/settings/exe"
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
+	"github.com/Jguer/yay/v13/pkg/text"
 
 	"github.com/Jguer/aur"
 	"github.com/stretchr/testify/assert"
@@ -334,4 +337,123 @@ func TestSyncSearchAURDB(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSyncInfoUsesPkgbuildRepoMetadata(t *testing.T) {
+	for _, target := range []string{"foo", "local/foo"} {
+		t.Run(target, func(t *testing.T) { testSyncInfoUsesPkgbuildRepoMetadata(t, target) })
+	}
+}
+
+func testSyncInfoUsesPkgbuildRepoMetadata(t *testing.T, target string) {
+	repoDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "PKGBUILD"), []byte("# test\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".SRCINFO"), []byte(
+		"pkgbase = foo\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = x86_64\n\npkgname = foo\n",
+	), 0o600))
+
+	dbExe := &mock.DBExecutor{
+		AlpmArchitecturesFn: func() ([]string, error) { return []string{"x86_64"}, nil },
+		PackagesFromGroupFn: func(string) []mock.IPackage { return nil },
+		SyncSatisfierFn:     func(string) mock.IPackage { return nil },
+	}
+	mockAUR := &mockaur.MockAUR{GetFn: func(_ context.Context, q *aur.Query) ([]aur.Pkg, error) {
+		t.Errorf("AUR must not be queried for a pkgbuild-repo package, got %+v", q)
+		return nil, nil
+	}}
+	runner := &exe.MockRunner{}
+	builder := &exe.MockBuilder{Runner: runner}
+	outReader, outWriter, err := os.Pipe()
+	require.NoError(t, err)
+	run := &runtime.Runtime{
+		Cfg: &settings.Configuration{
+			BuildDir: t.TempDir(),
+			Mode:     parser.ModeAny,
+			PkgbuildRepos: []settings.PkgbuildRepo{{
+				Name:  "local",
+				URL:   "file://" + repoDir,
+				Depth: 1,
+			}},
+		},
+		CmdBuilder: builder,
+		AURClient:  mockAUR,
+		Logger:     text.NewLogger(outWriter, io.Discard, strings.NewReader(""), false, "test"),
+	}
+	args := parser.MakeArguments()
+	args.AddArg("S", "i")
+
+	callErr := syncInfo(t.Context(), run, args, []string{target}, dbExe)
+	require.NoError(t, callErr)
+	require.NoError(t, outWriter.Close())
+	out, readErr := io.ReadAll(outReader)
+	require.NoError(t, readErr)
+	assert.Contains(t, string(out), "local")
+	assert.Contains(t, string(out), "foo")
+	assert.Contains(t, string(out), "1-1")
+	assert.Empty(t, runner.ShowCalls)
+}
+
+func TestSyncInfoKeepsProviderOnlyInstalledPackagesInAUR(t *testing.T) {
+	repoDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "PKGBUILD"), []byte("# test\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".SRCINFO"), []byte(
+		"pkgbase = provider\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = x86_64\n\npkgname = provider\n\tprovides = virtual=1\n",
+	), 0o600))
+
+	dbExe := &mock.DBExecutor{
+		AlpmArchitecturesFn:           func() ([]string, error) { return []string{"x86_64"}, nil },
+		InstalledRemotePackageNamesFn: func() []string { return []string{"virtual"} },
+		PackagesFromGroupFn:           func(string) []mock.IPackage { return nil },
+		SyncSatisfierFn:               func(string) mock.IPackage { return nil },
+	}
+	mockAUR := &mockaur.MockAUR{GetFn: func(_ context.Context, q *aur.Query) ([]aur.Pkg, error) {
+		assert.Equal(t, []string{"virtual"}, q.Needles)
+		return []aur.Pkg{{Name: "virtual", PackageBase: "virtual", Version: "2-1"}}, nil
+	}}
+	runner := &exe.MockRunner{}
+	outReader, outWriter, err := os.Pipe()
+	require.NoError(t, err)
+	run := &runtime.Runtime{
+		Cfg: &settings.Configuration{
+			BuildDir: t.TempDir(),
+			Mode:     parser.ModeAUR,
+			PkgbuildRepos: []settings.PkgbuildRepo{{
+				Name:  "local",
+				URL:   "file://" + repoDir,
+				Depth: 1,
+			}},
+		},
+		CmdBuilder: &exe.MockBuilder{Runner: runner},
+		AURClient:  mockAUR,
+		Logger:     text.NewLogger(outWriter, io.Discard, strings.NewReader(""), false, "test"),
+	}
+	args := parser.MakeArguments()
+	args.AddArg("S", "i")
+
+	callErr := syncInfo(t.Context(), run, args, nil, dbExe)
+	require.NoError(t, callErr)
+	require.NoError(t, outWriter.Close())
+	out, readErr := io.ReadAll(outReader)
+	require.NoError(t, readErr)
+	assert.Contains(t, string(out), "virtual")
+	assert.Empty(t, runner.ShowCalls)
+}
+
+func TestSplitPkgbuildRepoTargetsUsesConcreteOwnershipForInstalledPackages(t *testing.T) {
+	repoDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".SRCINFO"), []byte(
+		"pkgbase = provider\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = x86_64\n\npkgname = provider\n\tprovides = virtual=1\n",
+	), 0o600))
+
+	index := pkgbuildrepo.NewIndex()
+	index.AddRepo(text.NewLogger(io.Discard, io.Discard, strings.NewReader(""), false, "test"), "local", []string{repoDir})
+
+	aurTargets, repoTargets := splitPkgbuildRepoTargets([]string{"virtual"}, index, true)
+	assert.Equal(t, []string{"virtual"}, aurTargets)
+	assert.Empty(t, repoTargets)
+
+	aurTargets, repoTargets = splitPkgbuildRepoTargets([]string{"virtual"}, index, false)
+	assert.Empty(t, aurTargets)
+	require.Len(t, repoTargets, 1)
+	assert.Equal(t, "virtual", repoTargets[0].target.Name)
 }
