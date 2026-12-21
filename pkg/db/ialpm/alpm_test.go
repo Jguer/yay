@@ -3,16 +3,59 @@
 package ialpm
 
 import (
+	"archive/tar"
+	"bytes"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	alpm "github.com/Jguer/dyalpm"
 	"github.com/Morganamilo/go-pacmanconf"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Jguer/yay/v13/pkg/text"
 )
+
+func TestSyncSatisfierSelectsProvider(t *testing.T) {
+	dir := t.TempDir()
+	syncDir := filepath.Join(dir, "sync")
+	require.NoError(t, os.Mkdir(syncDir, 0o755))
+	var archive bytes.Buffer
+	writer := tar.NewWriter(&archive)
+	for _, name := range []string{"provider-a", "provider-b"} {
+		desc := fmt.Sprintf("%%NAME%%\n%s\n\n%%VERSION%%\n1-1\n\n%%PROVIDES%%\nvirtual-pkg=1\n\n", name)
+		require.NoError(t, writer.WriteHeader(&tar.Header{
+			Name: name + "-1-1/desc",
+			Mode: 0o644,
+			Size: int64(len(desc)),
+		}))
+		_, err := io.WriteString(writer, desc)
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+	require.NoError(t, os.WriteFile(filepath.Join(syncDir, "test.db"), archive.Bytes(), 0o600))
+
+	var output bytes.Buffer
+	logger := text.NewLogger(&output, &output, strings.NewReader("2\n"), false, "test")
+	executor, err := NewExecutor(&pacmanconf.Config{
+		RootDir: dir,
+		DBPath:  dir,
+		GPGDir:  filepath.Join(dir, "gnupg"),
+		LogFile: filepath.Join(dir, "pacman.log"),
+		Repos:   []pacmanconf.Repository{{Name: "test"}},
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(executor.Cleanup)
+
+	pkg := executor.SyncSatisfier("virtual-pkg>=1")
+	require.NotNil(t, pkg)
+	assert.Equal(t, "provider-b", pkg.Name())
+	assert.Contains(t, output.String(), "2 providers available for virtual-pkg>=1")
+}
 
 func TestAlpmExecutor(t *testing.T) {
 	t.Parallel()
@@ -55,7 +98,6 @@ func TestAlpmExecutor(t *testing.T) {
 
 	assert.NotNil(t, aExec.localDB)
 	assert.NotNil(t, aExec.syncDB)
-	assert.NotNil(t, aExec.questionCallback)
 	h := aExec.handle
 	assert.NotNil(t, h)
 
