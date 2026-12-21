@@ -34,6 +34,11 @@ func TestResolveLocation(t *testing.T) {
 			want: Location{Dir: filepath.Join(cache, "ssh-dot-git"), IsGit: true, CloneURL: "ssh://git@example.invalid/repo.git"},
 		},
 		{
+			name: "scp-ssh",
+			url:  "git@example.invalid:user/repo",
+			want: Location{Dir: filepath.Join(cache, "scp-ssh"), IsGit: true, CloneURL: "git@example.invalid:user/repo"},
+		},
+		{
 			name: "local-git",
 			url:  "git+file:///srv/pkgbuild-repo",
 			want: Location{Dir: filepath.Join(cache, "local-git"), IsGit: true, CloneURL: "file:///srv/pkgbuild-repo"},
@@ -58,11 +63,16 @@ func TestResolveLocation(t *testing.T) {
 	}
 }
 
-func TestResolveDoesNotTreatInsecureGitURLsAsRemoteRepositories(t *testing.T) {
+func TestResolveDoesNotTreatUnsupportedURLsAsRemoteRepositories(t *testing.T) {
 	t.Parallel()
 
 	cache := "/cache"
-	for _, url := range []string{"http://example.invalid/repo.git", "git://example.invalid/repo.git", "git+http://example.invalid/repo.git"} {
+	for _, url := range []string{
+		"http://example.invalid/repo.git",
+		"git://example.invalid/repo.git",
+		"git+http://example.invalid/repo.git",
+		"ext::command.git",
+	} {
 		assert.False(t, Resolve("repo", url, cache).IsGit, url)
 	}
 }

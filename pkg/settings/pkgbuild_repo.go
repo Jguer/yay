@@ -67,6 +67,20 @@ var insecurePkgbuildRepoSchemes = []string{"http://", "git://"}
 // so a scheme can never pass one and be reinterpreted by the other.
 var PkgbuildRepoGitSchemes = []string{"https://", "ssh://", "file://"}
 
+// IsPkgbuildRepoScpURL reports whether url uses Git's scp-like SSH syntax.
+// The colon must come before any slash, distinguishing it from a local path.
+func IsPkgbuildRepoScpURL(url string) bool {
+	bare := strings.TrimPrefix(url, "git+")
+	if filepath.IsAbs(bare) || strings.Contains(bare, "://") || strings.Contains(bare, "::") {
+		return false
+	}
+
+	colon := strings.IndexByte(bare, ':')
+	slash := strings.IndexByte(bare, '/')
+
+	return colon > 0 && colon < len(bare)-1 && (slash == -1 || colon < slash)
+}
+
 // validatePkgbuildRepoURL rejects URLs that Resolve would otherwise silently
 // reinterpret as a local filesystem path.
 func validatePkgbuildRepoURL(name, url string) error {
@@ -87,6 +101,10 @@ func validatePkgbuildRepoURL(name, url string) error {
 		}
 	}
 
+	if path, ok := strings.CutPrefix(bare, "file://"); ok && !filepath.IsAbs(path) {
+		return fmt.Errorf("PKGBUILD repository %q url %q must be absolute", name, url)
+	}
+
 	if scheme, _, ok := strings.Cut(bare, "://"); ok {
 		if slices.Contains(PkgbuildRepoGitSchemes, scheme+"://") {
 			return nil
@@ -98,7 +116,7 @@ func validatePkgbuildRepoURL(name, url string) error {
 	// A bare path is used in place (or cloned from, when it ends in .git).
 	// Requiring it to be absolute stops a repo from resolving against whatever
 	// directory yay happens to be run from.
-	if !filepath.IsAbs(url) && !strings.Contains(url, ":") {
+	if !filepath.IsAbs(url) && !IsPkgbuildRepoScpURL(url) {
 		return fmt.Errorf("PKGBUILD repository %q url %q must be absolute", name, url)
 	}
 

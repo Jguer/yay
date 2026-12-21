@@ -50,13 +50,16 @@ func Resolve(name, url, cacheDir string) Location {
 // pulled only when refresh is true, so routine installs work offline while
 // -Sy keeps repos up to date. Local directory repos are used in place.
 //
-// A refresh that fails against an existing clone is downgraded to a warning:
-// the checkout is stale but still masks the AUR, which beats aborting every
-// yay invocation because a remote is unreachable.
+// Except for cancellation, a refresh that fails against an existing clone is
+// downgraded to a warning: the checkout is stale but still masks the AUR, which
+// beats aborting every yay invocation because a remote is unreachable.
 func Refresh(ctx context.Context, logger *text.Logger, cmdBuilder exe.GitCmdBuilder,
 	name, url, cacheDir string, refresh bool,
 ) (Location, error) {
 	loc := Resolve(name, url, cacheDir)
+	if err := ctx.Err(); err != nil {
+		return loc, err
+	}
 	if !loc.IsGit {
 		return loc, nil
 	}
@@ -76,11 +79,17 @@ func Refresh(ctx context.Context, logger *text.Logger, cmdBuilder exe.GitCmdBuil
 	// url in init.lua would silently keep serving the old remote forever.
 	if cloned {
 		if err := setRemoteURL(ctx, cmdBuilder, loc); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return loc, ctxErr
+			}
 			logger.Warnln("pkgbuild repo", name+":", err)
 		}
 	}
 
 	if err := download.PkgbuildRepoClone(ctx, cmdBuilder, loc.CloneURL, name, cacheDir); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return loc, ctxErr
+		}
 		if cloned {
 			logger.Warnln("pkgbuild repo", name+":", gotext.Get("using existing checkout:"), err)
 
@@ -123,10 +132,15 @@ func isGitURL(url string) bool {
 		}
 	}
 
-	if strings.Contains(bare, "://") {
+	if strings.Contains(bare, "://") || strings.Contains(bare, "::") {
 		return false
 	}
 
-	// A bare path is only a git URL when it names a repository directly.
+	// Scp-style SSH URLs do not need a .git suffix. Other bare paths are only
+	// git URLs when they name a repository directly.
+	if settings.IsPkgbuildRepoScpURL(bare) {
+		return true
+	}
+
 	return strings.HasSuffix(bare, ".git")
 }

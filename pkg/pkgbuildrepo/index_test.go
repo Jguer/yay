@@ -128,3 +128,22 @@ func TestIndexPkgnameBeatsPkgbase(t *testing.T) {
 		assert.Equal(t, "foo", baseEntry.Pkgbase)
 	}
 }
+
+func TestIndexSkipsSymlinkedSrcinfo(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	pkgDir := filepath.Join(root, "pkg")
+	writePkgbuild(t, pkgDir)
+
+	outsideDir := filepath.Join(root, "outside")
+	writeSrcinfo(t, outsideDir, "pkgbase = foo\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = x86_64\n\npkgname = foo\n")
+	require.NoError(t, os.Symlink(
+		filepath.Join(outsideDir, ".SRCINFO"), filepath.Join(pkgDir, ".SRCINFO")))
+
+	idx := NewIndex()
+	idx.AddRepo(testLogger(), "r", []string{pkgDir})
+
+	_, ok := idx.Get("foo")
+	assert.False(t, ok)
+}

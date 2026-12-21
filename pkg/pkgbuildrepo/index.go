@@ -1,6 +1,7 @@
 package pkgbuildrepo
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -38,11 +39,24 @@ func NewIndex() *Index {
 }
 
 // AddRepo parses the .SRCINFO of each dir and adds its packages to the index.
-// Directories whose .SRCINFO is missing or unparseable are skipped with a
-// warning: a single broken PKGBUILD must not make the whole repo unusable.
+// Directories whose .SRCINFO is missing, non-regular, or unparseable are
+// skipped with a warning: a single broken PKGBUILD must not make the whole repo
+// unusable.
 func (i *Index) AddRepo(logger *text.Logger, repoName string, dirs []string) {
 	for _, dir := range dirs {
 		srcinfoPath := filepath.Join(dir, ".SRCINFO")
+
+		info, err := os.Lstat(srcinfoPath)
+		if err != nil {
+			logger.Warnln("pkgbuild repo", repoName+":", "skipping", dir+":", err)
+
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			logger.Warnln("pkgbuild repo", repoName+":", "skipping", dir+":", ".SRCINFO is not a regular file")
+
+			continue
+		}
 
 		si, err := gosrc.ParseFile(srcinfoPath)
 		if err != nil {

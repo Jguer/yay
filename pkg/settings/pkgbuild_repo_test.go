@@ -104,6 +104,12 @@ func TestNormalizePkgbuildReposRejectsUnsafeURL(t *testing.T) {
 		"git+http://example.invalid/r.git",  // tamperable transport behind git+
 		"ftp://example.invalid/repo",        // unsupported scheme
 		"pkgbuilds",                         // relative to yay's cwd
+		"./pkgbuilds:local",                 // slash before colon means a local path
+		"ext::command",                      // remote helper, not scp-style SSH
+		"ext::command.git",                  // remote helper with a .git suffix
+		"file://pkgbuilds",                  // relative file URL
+		"git+file://pkgbuilds",              // relative git file URL
+		"file://localhost/srv/pkgbuilds",    // host form is not a local absolute path
 		"--upload-pack=/bin/false/repo.git", // would reach git as an option
 	} {
 		cfg := DefaultConfig("test")
@@ -123,6 +129,7 @@ func TestNormalizePkgbuildReposAcceptsSupportedURLs(t *testing.T) {
 		"file:///srv/pkgbuilds",
 		"/srv/pkgbuilds",
 		"git@example.invalid:user/repo.git",
+		"git@example.invalid:user/repo",
 	} {
 		cfg := DefaultConfig("test")
 		cfg.PkgbuildRepos = []PkgbuildRepo{{Name: "r", URL: url}}

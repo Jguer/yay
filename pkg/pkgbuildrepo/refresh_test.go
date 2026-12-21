@@ -59,3 +59,26 @@ func TestRefreshLocalDirNoGit(t *testing.T) {
 	assert.Equal(t, "/srv/pkgbuilds", loc.Dir)
 	assert.Empty(t, runner.CaptureCalls)
 }
+
+func TestRefreshReturnsCancellationForExistingClone(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	name := "repo"
+	require.NoError(t, os.MkdirAll(filepath.Join(cache, name, ".git"), 0o755))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	runner := &exe.MockRunner{
+		CaptureFn: func(*exec.Cmd) (string, string, error) {
+			cancel()
+			return "", "", ctx.Err()
+		},
+	}
+	builder := &exe.MockBuilder{Runner: runner}
+
+	_, err := Refresh(ctx, testLogger(), builder, name,
+		"https://example.invalid/repo.git", cache, true)
+	require.ErrorIs(t, err, context.Canceled)
+}
