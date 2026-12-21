@@ -89,9 +89,16 @@ func TestSyncInfo(t *testing.T) {
 			targets:  []string{"arduino"},
 			wantShow: []string{"pacman", "-S", "-i", "--config", "/etc/pacman.conf", "--", "arduino-cli"},
 		},
+		{
+			name:     "Si without targets",
+			args:     []string{"S", "i"},
+			targets:  []string{},
+			wantShow: []string{"pacman", "-S", "-i", "--config", "/etc/pacman.conf"},
+		},
 	}
 
 	dbExc := &mock.DBExecutor{
+		InstalledRemotePackageNamesFn: func() []string { return []string{"jellyfin"} },
 		SyncSatisfierFn: func(s string) mock.IPackage {
 			if s == "linux" {
 				return &mock.Package{
@@ -176,6 +183,11 @@ func TestSyncInfo(t *testing.T) {
 				assert.Subset(t, strings.Split(show, " "),
 					strings.Split(tc.wantShow[i], " "),
 					fmt.Sprintf("%d - %s", i, show))
+
+				if len(tc.targets) == 0 {
+					// pacman -Si without targets lists all sync packages.
+					assert.True(t, strings.HasSuffix(show, " --"), show)
+				}
 			}
 		})
 	}
