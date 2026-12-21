@@ -160,84 +160,78 @@ func (ae *AlpmExecutor) logCallback() func(level alpm.LogLevel, str string) {
 	}
 }
 
-func (ae *AlpmExecutor) questionCallback() func(question alpm.QuestionAny) {
-	return func(question alpm.QuestionAny) {
-		if qi, err := question.QuestionInstallIgnorepkg(); err == nil {
-			qi.SetInstall(true)
+func (ae *AlpmExecutor) setQuestionCallback(handle alpm.Handle) error {
+	bindings, err := newProviderQuestionBindings()
+	if err != nil {
+		return err
+	}
+
+	return handle.SetQuestionCallbackFunc(func(question alpm.Question) {
+		switch question.Type {
+		case questionInstallIgnorepkg:
+			question.SetAnswerInt(1)
+		case questionSelectProvider:
+			if !settings.HideMenus && question.Ptr != 0 {
+				ae.selectProvider(question, bindings)
+			}
 		}
+	})
+}
 
-		qp, err := question.QuestionSelectProvider()
-		if err != nil {
-			return
+func (ae *AlpmExecutor) selectProvider(question alpm.Question, bindings providerQuestionBindings) {
+	providers, dependency := bindings.decode(question.Ptr)
+	if len(providers) == 0 {
+		return
+	}
+	str := text.Bold(gotext.Get("There are %[1]d providers available for %[2]s:", len(providers), dependency))
+
+	var dbName string
+
+	for i, provider := range providers {
+		if dbName != provider.repository {
+			dbName = provider.repository
+			str += "\n"
+			str += ae.log.SprintOperationInfo(gotext.Get("Repository"), " ", dbName, "\n    ")
 		}
+		str += fmt.Sprintf("%d) %s ", i+1, provider.name)
+	}
 
-		if settings.HideMenus {
-			return
-		}
+	ae.log.OperationInfoln(str)
 
-		size := 0
+	for {
+		ae.log.Println(gotext.Get("\nEnter a number (default=1): "))
 
-		_ = qp.Providers(ae.handle).ForEach(func(pkg alpm.Package) error {
-			size++
-			return nil
-		})
-
-		str := text.Bold(gotext.Get("There are %[1]d providers available for %[2]s:", size, qp.Dep()))
-
-		size = 1
-
-		var dbName string
-
-		_ = qp.Providers(ae.handle).ForEach(func(pkg alpm.Package) error {
-			thisDB := pkg.DB().Name()
-
-			if dbName != thisDB {
-				dbName = thisDB
-				str += "\n"
-				str += ae.log.SprintOperationInfo(gotext.Get("Repository"), " ", dbName, "\n    ")
-			}
-			str += fmt.Sprintf("%d) %s ", size, pkg.Name())
-			size++
-			return nil
-		})
-
-		ae.log.OperationInfoln(str)
-
-		for {
-			ae.log.Println(gotext.Get("\nEnter a number (default=1): "))
-
-			// TODO: reenable noconfirm
-			if settings.NoConfirm {
-				ae.log.Println()
-
-				break
-			}
-
-			numberBuf, err := ae.log.GetInput("", false)
-			if err != nil {
-				ae.log.Errorln(err)
-				break
-			}
-
-			if numberBuf == "" {
-				break
-			}
-
-			num, err := strconv.Atoi(numberBuf)
-			if err != nil {
-				ae.log.Errorln(gotext.Get("invalid number: %s", numberBuf))
-				continue
-			}
-
-			if num < 1 || num > size {
-				ae.log.Errorln(gotext.Get("invalid value: %d is not between %d and %d", num, 1, size))
-				continue
-			}
-
-			qp.SetUseIndex(num - 1)
+		// TODO: reenable noconfirm
+		if settings.NoConfirm {
+			ae.log.Println()
 
 			break
 		}
+
+		numberBuf, err := ae.log.GetInput("", false)
+		if err != nil {
+			ae.log.Errorln(err)
+			break
+		}
+
+		if numberBuf == "" {
+			break
+		}
+
+		num, err := strconv.Atoi(numberBuf)
+		if err != nil {
+			ae.log.Errorln(gotext.Get("invalid number: %s", numberBuf))
+			continue
+		}
+
+		if num < 1 || num > len(providers) {
+			ae.log.Errorln(gotext.Get("invalid value: %d is not between %d and %d", num, 1, len(providers)))
+			continue
+		}
+
+		question.SetAnswerInt(num - 1)
+
+		break
 	}
 }
 
@@ -257,7 +251,7 @@ func (ae *AlpmExecutor) RefreshHandle() error {
 		return errConf
 	}
 
-	if err := alpmSetQuestionCallback(alpmHandle, ae.questionCallback()); err != nil {
+	if err := ae.setQuestionCallback(alpmHandle); err != nil {
 		return err
 	}
 	if err := alpmSetLogCallback(alpmHandle, ae.logCallback()); err != nil {
@@ -521,10 +515,4 @@ func (ae *AlpmExecutor) AlpmArchitectures() ([]string, error) {
 
 func alpmSetLogCallback(alpmHandle alpm.Handle, cb func(alpm.LogLevel, string)) error {
 	return alpmHandle.SetLogCallbackFunc(cb)
-}
-
-func alpmSetQuestionCallback(alpmHandle alpm.Handle, cb func(alpm.QuestionAny)) error {
-	return alpmHandle.SetQuestionCallbackFunc(func(q alpm.Question) {
-		cb(alpm.QuestionAny{Question: q})
-	})
 }
