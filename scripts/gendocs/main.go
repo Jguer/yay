@@ -104,6 +104,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color
 .toc-h3{padding-left:.75rem}
 @media(max-width:1200px){.page-toc{display:none}}
 .api-since{font-size:.8rem;color:var(--muted);font-style:italic;margin:-.25rem 0 .75rem}
+.dev-notice{font-size:.875rem;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:.5rem .75rem;margin:-1.5rem 0 2rem}
 </style>
 </head>
 <body>
@@ -113,6 +114,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);color
 <a href="lua.html">Lua API</a>
 <a href="init-lua.html">init.lua</a>
 </nav>
+<p class="dev-notice">This documentation follows the development branch (<code>next</code>) and may describe features that are not in the latest <a href="https://github.com/Jguer/yay/releases">release</a> yet.</p>
 {{if .TOC}}<aside class="page-toc">{{.TOC}}</aside>{{end}}
 <main>
 {{.Body}}
