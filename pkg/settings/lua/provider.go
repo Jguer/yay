@@ -30,6 +30,7 @@ type Provider struct {
 
 	engine   *Engine
 	search   *glua.LFunction
+	info     *glua.LFunction
 	install  *glua.LFunction
 	outdated *glua.LFunction
 	update   *glua.LFunction
@@ -92,6 +93,8 @@ func (e *Engine) registerProvider(state *glua.LState) int {
 		switch key.String() {
 		case "search":
 			provider.search = fn
+		case "info":
+			provider.info = fn
 		case "install":
 			provider.install = fn
 		case "outdated":
@@ -127,6 +130,17 @@ func (p *Provider) Search(ctx context.Context, terms []string) ([]ProviderPackag
 	}
 
 	return p.query(ctx, "search", p.search, p.engine.stringArray(terms))
+}
+
+func (p *Provider) CanInfo() bool {
+	return p.info != nil
+}
+
+// Info prints package details to the terminal.
+func (p *Provider) Info(ctx context.Context, names []string) error {
+	_, err := p.call(ctx, p.info, p.engine.stringArray(names))
+
+	return err
 }
 
 // CanUpdate reports whether the provider has outdated and update callbacks.

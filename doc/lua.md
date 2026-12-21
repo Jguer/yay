@@ -155,7 +155,7 @@ the repository's own workflow.
 <p class="api-since">Available from yay v13.1.0</p>
 
 A provider plugs another package manager, such as flatpak or Homebrew, into
-yay's search, install and upgrade commands. yay ships none by default.
+yay's search, info, install and upgrade commands. yay ships none by default.
 
 ```lua
 yay.register_provider("brew", {
@@ -164,6 +164,11 @@ yay.register_provider("brew", {
     return {
       { name = "firefox", version = "128.0", description = "Web browser" },
     }
+  end,
+
+  -- Optional. Print package details; yay shows the output as is.
+  info = function(names)
+    yay.run({ "brew", "info", unpack(names) })
   end,
 
   -- names are result names, or what the user typed after "brew/".
@@ -186,10 +191,10 @@ yay.register_provider("brew", {
 ```
 
 `opts.noconfirm` is `true` when yay runs with `--noconfirm`. `install` may be
-left out only by a provider that has nothing but `outdated` and `update`.
+left out only by a provider that has nothing but `outdated` and `update`, with or without `info`.
 
-In both result lists, `name` is required and must be the identifier `install`
-and `update` expect. The other fields are optional strings.
+In both result lists, `name` is required and must be the identifier `info`,
+`install` and `update` expect. The other fields are optional strings.
 
 Provider names start with a lowercase letter, followed by lowercase letters,
 digits, `.`, `_` or `-`. They cannot be `aur` or match a pacman or PKGBUILD
@@ -200,6 +205,7 @@ repository.
 | Command | Providers |
 |---|---|
 | `yay foo`, `yay -Ss foo` | Searched. Results are listed after the repositories and the AUR, in registration order. |
+| `yay -Si foo brew/bar` | Shows `foo` natively, then `bar` with `brew`. An error does not hide the other packages. |
 | `yay -S brew/foo` | Installs `foo` with `brew` only. |
 | `yay -S foo brew/bar` | Installs `foo` natively, then `bar` with `brew`. Stops at the first error. |
 | `yay`, `yay -Syu`, `yay -Su` | Lists `outdated` packages in the upgrade menu, runs the native upgrade, then each `update`. |
@@ -220,8 +226,9 @@ runs. yay exits with an error if anything failed.
 A failed search is reported and the other results are still shown. Each
 `search` and `outdated` is stopped after 30 seconds.
 
-`-R`, `-Q` (including `-Qu`) and `-Si` do not know about providers. Use the package manager's own
-commands for those.
+`-R` and `-Q` (including `-Qu`) do not know about providers. Use the package
+manager's own commands for those. `yay -Si foo` without a prefix also only looks
+in the repositories and the AUR.
 
 ### Running commands
 

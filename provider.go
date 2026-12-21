@@ -63,6 +63,12 @@ func syncInstallWithProviders(ctx context.Context, run *runtime.Runtime,
 		return errors.New(gotext.Get("provider targets can't be used with --aur, --repo or --downloadonly"))
 	}
 
+	for name := range external {
+		if !run.Lua.Provider(name).CanInstall() {
+			return errors.New(gotext.Get("provider '%s' does not support %s", name, "install"))
+		}
+	}
+
 	if len(native) > 0 || cmdArgs.ExistsArg("u", "sysupgrade", "y", "refresh") {
 		nativeArgs := cmdArgs.Copy()
 		nativeArgs.Targets = native
@@ -86,13 +92,49 @@ func syncInstallWithProviders(ctx context.Context, run *runtime.Runtime,
 	return nil
 }
 
+// syncInfoWithProviders shows native packages, then provider/pkg targets. A
+// failure doesn't hide the other packages.
+func syncInfoWithProviders(ctx context.Context, run *runtime.Runtime,
+	cmdArgs *parser.Arguments, dbExecutor db.Executor,
+) error {
+	native, external := splitProviderTargets(run.Lua, cmdArgs.Targets)
+	if len(external) == 0 {
+		return syncInfo(ctx, run, cmdArgs, native, dbExecutor)
+	}
+
+	if run.Cfg.Mode != parser.ModeAny {
+		return errors.New(gotext.Get("provider targets can't be used with --aur, --repo or --downloadonly"))
+	}
+
+	var errs []error
+
+	// Without targets, syncInfo would list every package.
+	if len(native) > 0 {
+		errs = append(errs, syncInfo(ctx, run, cmdArgs, native, dbExecutor))
+	}
+
+	for _, provider := range run.Lua.Providers() {
+		names := external[provider.Name]
+
+		switch {
+		case len(names) == 0:
+		case !provider.CanInfo():
+			errs = append(errs, errors.New(gotext.Get("provider '%s' does not support %s", provider.Name, "info")))
+		default:
+			errs = append(errs, provider.Info(ctx, names))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
 // splitProviderTargets separates provider/pkg targets, keyed by provider name.
 func splitProviderTargets(engine *lua.Engine, targets []string) (native []string, external map[string][]string) {
 	external = make(map[string][]string)
 
 	for _, target := range targets {
 		source, name := text.SplitDBFromName(target)
-		if provider := engine.Provider(source); provider != nil && provider.CanInstall() && name != "" {
+		if provider := engine.Provider(source); provider != nil && name != "" {
 			external[source] = append(external[source], name)
 		} else {
 			native = append(native, target)

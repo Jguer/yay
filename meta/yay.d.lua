@@ -284,6 +284,7 @@
 
 ---@class yay.Provider
 ---@field search? fun(terms: string[]): yay.ProviderPackage[]?
+---@field info? fun(names: string[]) Print package details for -Si.
 ---@field install? fun(names: string[], opts: yay.ProviderOpts) Required unless the provider only updates.
 ---@field outdated? fun(): yay.ProviderUpdate[]? Required with update.
 ---@field update? fun(names: string[], opts: yay.ProviderOpts) Required with outdated.

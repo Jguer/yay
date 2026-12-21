@@ -33,6 +33,7 @@ import (
 
 const testProviders = `
 	yay.register_provider("brew", {
+		info = function(names) yay.run({ "brew", "info", unpack(names) }) end,
 		install = function(names) yay.run({ "brew", "install", unpack(names) }) end,
 		outdated = function() return {{ name = "a", local_version = "1", version = "2" }, { name = "b" }} end,
 		update = function(names) yay.run({ "brew", "upgrade", unpack(names) }) end,
@@ -104,8 +105,8 @@ func TestSplitProviderTargets(t *testing.T) {
 	native, external := splitProviderTargets(run.Lua,
 		[]string{"foo", "brew/a", "aur/b", "brew/", "fw/c", "brew/user/tap/d"})
 
-	assert.Equal(t, []string{"foo", "aur/b", "brew/", "fw/c"}, native)
-	assert.Equal(t, map[string][]string{"brew": {"a", "user/tap/d"}}, external)
+	assert.Equal(t, []string{"foo", "aur/b", "brew/"}, native)
+	assert.Equal(t, map[string][]string{"brew": {"a", "user/tap/d"}, "fw": {"c"}}, external)
 
 	native, external = splitProviderTargets(nil, []string{"brew/a"})
 	assert.Equal(t, []string{"brew/a"}, native)
@@ -139,6 +140,16 @@ func TestSyncInstallWithProviderTargets(t *testing.T) {
 		assert.Equal(t, []string{"pacman"}, shown())
 	})
 
+	t.Run("rejects a provider without install before doing anything", func(t *testing.T) {
+		t.Parallel()
+
+		run, shown := newProviderRuntime(t, "")
+		args := newArgs("y")
+		args.AddTarget("fw/bios")
+		require.ErrorContains(t, syncInstallWithProviders(t.Context(), run, args, &mock.DBExecutor{}), "'fw' does not support install")
+		assert.Empty(t, shown())
+	})
+
 	t.Run("rejects download only and restricted modes", func(t *testing.T) {
 		t.Parallel()
 
@@ -148,6 +159,52 @@ func TestSyncInstallWithProviderTargets(t *testing.T) {
 		require.Error(t, syncInstallWithProviders(t.Context(), run, newArgs(), &mock.DBExecutor{}))
 		assert.Empty(t, shown())
 	})
+}
+
+func TestSyncInfoWithProviders(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		mode    parser.TargetMode
+		targets []string
+		fail    string
+		want    []string
+		wantErr string
+	}{
+		"provider only":             {targets: []string{"brew/a", "brew/b"}, want: []string{"brew info a b"}},
+		"native first":              {targets: []string{"brew/a", "core/linux"}, want: []string{"pacman core/linux", "brew info a"}},
+		"native failure continues":  {targets: []string{"core/linux", "brew/a"}, fail: "pacman", want: []string{"pacman core/linux", "brew info a"}, wantErr: "failed"},
+		"provider failure":          {targets: []string{"brew/a"}, fail: "brew", want: []string{"brew info a"}, wantErr: "failed"},
+		"unsupported does not hide": {targets: []string{"fw/bios", "brew/a"}, want: []string{"brew info a"}, wantErr: "'fw' does not support info"},
+		"--aur":                     {mode: parser.ModeAUR, targets: []string{"brew/a"}, want: []string{}, wantErr: "provider targets"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run, shown := newProviderRuntime(t, tt.fail)
+			run.Cfg.Mode = tt.mode
+			run.CmdBuilder.(*exe.MockBuilder).BuildPacmanCmdFn = func(ctx context.Context,
+				args *parser.Arguments, _ parser.TargetMode, _ bool,
+			) *exec.Cmd {
+				return exec.CommandContext(ctx, "pacman", args.Targets...)
+			}
+
+			args := parser.MakeArguments()
+			require.NoError(t, args.AddArg("S", "i"))
+			args.AddTarget(tt.targets...)
+
+			err := handleSync(t.Context(), run, args, &mock.DBExecutor{
+				PackagesFromGroupFn: func(string) []alpm.Package { return nil },
+				SyncPackageFn:       func(string) alpm.Package { return nil },
+			})
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.want, shown())
+		})
+	}
 }
 
 func TestSyncUpgradeRunsProviderUpdates(t *testing.T) {
