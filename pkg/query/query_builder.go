@@ -37,6 +37,7 @@ type Builder interface {
 	Results(dbExecutor db.Executor, verboseSearch SearchVerbosity) error
 	GetTargets(include, exclude intrange.IntRanges, otherExclude mapset.Set[string]) ([]string, error)
 	SetLua(engine *settingslua.Engine)
+	SkipProviders()
 }
 
 type SortFunc func(pkgA, pkgB abstractResult) int
@@ -51,6 +52,7 @@ type SourceQueryBuilder struct {
 	bottomUp          bool
 	singleLineResults bool
 	separateSources   bool
+	skipProviders     bool
 
 	aurClient aur.QueryClient
 	logger    *text.Logger
@@ -86,9 +88,15 @@ func (s *SourceQueryBuilder) SetLua(engine *settingslua.Engine) {
 	s.lua = engine
 }
 
+// SkipProviders limits the search to the repositories and the AUR.
+func (s *SourceQueryBuilder) SkipProviders() {
+	s.skipProviders = true
+}
+
 type abstractResult struct {
 	source         string
 	name           string
+	version        string // only set for Lua provider results
 	description    string
 	packageBase    string
 	votes          int
@@ -264,7 +272,7 @@ func (s *SourceQueryBuilder) Execute(ctx context.Context, dbExecutor db.Executor
 	slices.SortFunc(sortableResults.results, func(a, b abstractResult) int {
 		return sortableResults.sortByFunc(b, a)
 	})
-	s.results = s.applySearchFilter(sortableResults.results)
+	s.results = s.applySearchFilter(s.addProviderResults(ctx, sortableResults.results, pkgS))
 
 	if aurErr != nil {
 		s.logger.Errorln(ErrAURSearch{inner: aurErr})
@@ -273,6 +281,50 @@ func (s *SourceQueryBuilder) Execute(ctx context.Context, dbExecutor db.Executor
 			s.logger.Warnln(gotext.Get("Showing repo packages only"))
 		}
 	}
+}
+
+// addProviderResults places Lua provider results after the native ones, as seen
+// from the best match, so native order and menu numbers never change.
+func (s *SourceQueryBuilder) addProviderResults(ctx context.Context,
+	native []abstractResult, terms []string,
+) []abstractResult {
+	if s.skipProviders || s.targetMode != parser.ModeAny || len(terms) == 0 {
+		return native
+	}
+
+	var external []abstractResult
+
+	for _, provider := range s.lua.Providers() {
+		if ctx.Err() != nil {
+			break
+		}
+
+		pkgs, err := provider.Search(ctx, terms)
+		if err != nil {
+			s.logger.Errorln(err)
+			continue
+		}
+
+		for _, pkg := range pkgs {
+			external = append(external, abstractResult{
+				source:         provider.Name,
+				name:           pkg.Name,
+				version:        pkg.Version,
+				description:    pkg.Description,
+				votes:          -1,
+				popularity:     -1,
+				firstSubmitted: -1,
+				lastModified:   -1,
+			})
+		}
+	}
+
+	if s.bottomUp {
+		slices.Reverse(external)
+		return append(external, native...)
+	}
+
+	return append(native, external...)
 }
 
 func (s *SourceQueryBuilder) Results(dbExecutor db.Executor, verboseSearch SearchVerbosity) error {
@@ -292,10 +344,13 @@ func (s *SourceQueryBuilder) Results(dbExecutor db.Executor, verboseSearch Searc
 			}
 		}
 
-		if s.results[i].source == "aur" {
+		switch {
+		case s.results[i].source == "aur":
 			pkg := s.aurQueryMap[s.results[i].name]
 			toPrint += s.renderAUR(pkg, dbExecutor)
-		} else {
+		case s.lua.Provider(s.results[i].source) != nil:
+			toPrint += providerSearchString(&s.results[i], s.singleLineResults)
+		default:
 			pkg := s.repoQueryMap[s.results[i].source+"/"+s.results[i].name]
 			toPrint += s.renderSync(pkg, dbExecutor)
 		}

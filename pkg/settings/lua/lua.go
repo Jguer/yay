@@ -19,9 +19,11 @@ const (
 )
 
 type Engine struct {
-	L        *lua.LState
-	autocmds map[string][]Autocmd
-	logger   *text.Logger
+	L         *lua.LState
+	autocmds  map[string][]Autocmd
+	providers []*Provider
+	logger    *text.Logger
+	runner    Runner
 }
 
 func New() *Engine {
@@ -41,6 +43,9 @@ func NewWithLogger(logger *text.Logger) *Engine {
 	state.SetField(yayTbl, optTableName, state.NewTable())
 	state.SetField(yayTbl, "abort", state.NewFunction(abort))
 	state.SetField(yayTbl, "create_autocmd", state.NewFunction(engine.createAutocmd))
+	state.SetField(yayTbl, "register_provider", state.NewFunction(engine.registerProvider))
+	state.SetField(yayTbl, "run", state.NewFunction(engine.luaRun))
+	state.SetField(yayTbl, "capture", state.NewFunction(engine.luaCapture))
 	engine.registerLog(yayTbl)
 
 	return engine

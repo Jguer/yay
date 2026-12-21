@@ -115,3 +115,20 @@ func syncPkgSearchStringResolved(pkg alpm.Package, groups []string, localVersion
 
 	return toPrint
 }
+
+// providerSearchString renders a Lua provider result. It does not look up the
+// local package: a pacman package of the same name is unrelated.
+func providerSearchString(result *abstractResult, singleLineResults bool) string {
+	toPrint := text.Bold(text.ColorHash(result.source)) + "/" + text.Bold(result.name)
+	if result.version != "" {
+		toPrint += " " + text.Cyan(result.version)
+	}
+
+	if singleLineResults {
+		toPrint += "\t"
+	} else {
+		toPrint += "\n    "
+	}
+
+	return toPrint + result.description
+}

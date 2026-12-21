@@ -158,3 +158,11 @@ yay.opt.double_confirm = true
 --       d.repository, d.name, d.version, tag, d.description)
 --   end,
 -- })
+--
+-- Add another package manager to search, install (-S brew/foo) and upgrades.
+-- See doc/lua.md for the full provider API, including search.
+--
+-- yay.register_provider("brew", {
+--   install = function(names, opts) yay.run({ "brew", "install", unpack(names) }) end,
+--   update = function(opts) yay.run({ "brew", "upgrade" }) end,
+-- })

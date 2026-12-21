@@ -267,6 +267,21 @@
 ---@overload fun(event: "RenderSync", opts: yay.RenderSyncOpts)
 ---@class yay.create_autocmd
 
+-- Package providers: yay.register_provider
+
+---@class yay.ProviderPackage
+---@field name string Identifier passed to install.
+---@field version? string
+---@field description? string
+
+---@class yay.ProviderOpts
+---@field noconfirm boolean
+
+---@class yay.Provider
+---@field search? fun(terms: string[]): yay.ProviderPackage[]?
+---@field install? fun(names: string[], opts: yay.ProviderOpts) Required unless the provider only has update.
+---@field update? fun(opts: yay.ProviderOpts)
+
 -- The yay global
 
 ---@class yay
@@ -274,6 +289,9 @@
 ---@field log? yay.log
 ---@field abort? fun(reason: string)
 ---@field create_autocmd? yay.create_autocmd
+---@field register_provider? fun(name: string, provider: yay.Provider)
+---@field run? fun(argv: string[]) Run a command attached to the terminal; raises if it fails.
+---@field capture? fun(argv: string[]): string, integer Run a command; returns trimmed stdout and the exit code.
 
 ---@type yay
 yay = {}
