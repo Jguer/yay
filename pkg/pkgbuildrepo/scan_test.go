@@ -29,8 +29,6 @@ func TestScanRespectsDepthAndSkipsHidden(t *testing.T) {
 	writePkgbuild(t, filepath.Join(root, "foo"))              // level 1
 	writePkgbuild(t, filepath.Join(root, "bar", "baz"))       // level 2
 	writePkgbuild(t, filepath.Join(root, "a", "b", "c", "d")) // level 4 - excluded
-
-	// A .git dir containing a stray PKGBUILD must not be indexed.
 	writePkgbuild(t, filepath.Join(root, ".git", "hooksdir"))
 
 	dirs, err := Scan(root, 3)

@@ -73,8 +73,6 @@ func downloadGitRepo(ctx context.Context, cmdBuilder exe.GitCmdBuilder,
 	return newClone, nil
 }
 
-// PkgbuildRepoClone clones or updates a PKGBUILD repository's git repo into
-// dest/name.
 func PkgbuildRepoClone(ctx context.Context, cmdBuilder exe.GitCmdBuilder,
 	cloneURL, name, dest string,
 ) error {

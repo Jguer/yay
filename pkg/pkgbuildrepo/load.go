@@ -9,15 +9,8 @@ import (
 	"github.com/Jguer/yay/v13/pkg/text"
 )
 
-// Load refreshes every configured repo and returns an index of the packages
-// they provide. Repos are processed in order, so earlier repos mask later ones
-// (and all repos mask the AUR downstream).
-//
-// Errors are fatal on purpose. A repo exists to mask the AUR, so quietly
-// carrying on without it would install the AUR package the user configured the
-// repo to override. The one exception is an unreachable remote for a repo that
-// is already cloned: Refresh warns and keeps using the existing checkout, which
-// still masks (just with older content) and keeps yay usable offline.
+// Load fails on any repo error: skipping a repo would silently fall back to the
+// AUR package it was configured to mask.
 func Load(ctx context.Context, logger *text.Logger, cmdBuilder exe.ICmdBuilder,
 	repos []settings.PkgbuildRepo, cacheDir string, refresh bool,
 ) (*Index, error) {

@@ -10,15 +10,12 @@ import (
 	"strings"
 )
 
-// Scan walks root and returns every directory containing a PKGBUILD, up to
-// depth directory levels below root (root itself is level 0). Hidden
-// directories such as .git are skipped. The result is sorted for determinism.
+// Scan returns the sorted directories holding a regular PKGBUILD, at most depth
+// levels below root, skipping hidden directories.
 func Scan(root string, depth int) ([]string, error) {
 	var dirs []string
 
-	// WalkDir lstats the root, so a repo root that is itself a symlink to a
-	// directory would otherwise walk nothing at all. Resolve the root only;
-	// symlinks *inside* the repo are still not followed.
+	// WalkDir does not follow a symlinked root.
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
@@ -29,10 +26,6 @@ func Scan(root string, depth int) ([]string, error) {
 		}
 
 		if !d.IsDir() {
-			// WalkDir already read the directory entry, so the PKGBUILD it
-			// delivers here answers "does this dir hold one" without an extra
-			// stat. A symlinked or directory PKGBUILD is not regular, so it is
-			// skipped exactly as before.
 			if d.Name() == "PKGBUILD" && d.Type().IsRegular() {
 				dirs = append(dirs, filepath.Dir(path))
 			}
@@ -41,14 +34,7 @@ func Scan(root string, depth int) ([]string, error) {
 		}
 
 		level := dirLevel(root, path)
-
-		// Skip hidden directories (e.g. .git) and everything beneath them,
-		// but never skip root even if its name begins with a dot.
-		if level > 0 && strings.HasPrefix(d.Name(), ".") {
-			return filepath.SkipDir
-		}
-
-		if level > depth {
+		if level > depth || (level > 0 && strings.HasPrefix(d.Name(), ".")) {
 			return filepath.SkipDir
 		}
 
@@ -63,7 +49,6 @@ func Scan(root string, depth int) ([]string, error) {
 	return dirs, nil
 }
 
-// dirLevel returns how many directory levels path is below root.
 func dirLevel(root, path string) int {
 	rel, err := filepath.Rel(root, path)
 	if err != nil || rel == "." {

@@ -107,7 +107,6 @@ func TestIndexPkgnameBeatsPkgbase(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	// "a" sorts before "b", so Scan hands the base-alias entry over first.
 	baseDir := filepath.Join(root, "a")
 	realDir := filepath.Join(root, "b")
 
@@ -122,7 +121,6 @@ func TestIndexPkgnameBeatsPkgbase(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "foo-stable", e.Pkgbase, "pkgbase alias must not shadow a real pkgname")
 
-		// The base alias is still reachable under its own name.
 		baseEntry, ok := idx.Get("foo-git")
 		require.True(t, ok)
 		assert.Equal(t, "foo", baseEntry.Pkgbase)

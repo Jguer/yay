@@ -21,7 +21,6 @@ import (
 func TestRefreshClonesGitRepo(t *testing.T) {
 	t.Parallel()
 
-	// A not-yet-existing cache dir must be created before cloning.
 	cache := filepath.Join(t.TempDir(), "repos")
 	runner := &exe.MockRunner{}
 	builder := &exe.MockBuilder{Runner: runner}
