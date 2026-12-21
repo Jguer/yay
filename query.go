@@ -12,6 +12,8 @@ import (
 	"github.com/leonelquinteros/gotext"
 
 	"github.com/Jguer/yay/v13/pkg/db"
+	"github.com/Jguer/yay/v13/pkg/dep"
+	"github.com/Jguer/yay/v13/pkg/pkgbuildrepo"
 	"github.com/Jguer/yay/v13/pkg/query"
 	"github.com/Jguer/yay/v13/pkg/runtime"
 	"github.com/Jguer/yay/v13/pkg/settings"
@@ -58,11 +60,24 @@ func syncInfo(ctx context.Context, run *runtime.Runtime,
 	}
 	pkgS = expandedPackages
 
+	pkgbuildRepoIndex, err := loadPkgbuildRepoIndex(ctx, run, cmdArgs.ExistsArg("y", "refresh"))
+	if err != nil {
+		return err
+	}
+
+	pkgS, pkgbuildRepoS := takeQualifiedPkgbuildRepoTargets(pkgS, pkgbuildRepoIndex)
+
 	aurS, repoS := packageSlices(pkgS, run.Cfg, dbExecutor)
 
-	noTargets := len(repoS) == 0 && len(aurS) == 0
+	noTargets := len(repoS) == 0 && len(aurS) == 0 && len(pkgbuildRepoS) == 0
 	if noTargets && run.Cfg.Mode != parser.ModeRepo {
 		aurS = dbExecutor.InstalledRemotePackageNames()
+	}
+
+	if pkgbuildRepoIndex != nil {
+		var unqualified []repoInfoTarget
+		aurS, unqualified = splitPkgbuildRepoTargets(aurS, pkgbuildRepoIndex, len(pkgS) == 0)
+		pkgbuildRepoS = append(pkgbuildRepoS, unqualified...)
 	}
 
 	if len(aurS) != 0 {
@@ -112,11 +127,88 @@ func syncInfo(ctx context.Context, run *runtime.Runtime,
 		printInfo(run.Logger, run.Cfg, &remoteAurPkgs[i], cmdArgs.ExistsDouble("i"))
 	}
 
+	for _, repoTarget := range pkgbuildRepoS {
+		entry := repoTarget.entry
+
+		pkgs, errPkgs := dep.PackagesFromSrcinfo(dbExecutor, entry.Srcinfo)
+		if errPkgs != nil {
+			return fmt.Errorf("reading PKGBUILD repo %q metadata: %w", entry.RepoName, errPkgs)
+		}
+
+		matched := dep.SelectPackagesForTarget(repoTarget.target.DepString(), entry.Pkgbase, pkgs)
+		if len(matched) == 0 {
+			missing = true
+			run.Logger.Errorln(gotext.Get("No PKGBUILD repository package found for"), " ", repoTarget.target.Name)
+
+			continue
+		}
+
+		for _, pkg := range matched {
+			printPkgbuildRepoInfo(run.Logger, pkg, entry.RepoName, cmdArgs.ExistsDouble("i"))
+		}
+	}
+
 	if missing {
 		err = fmt.Errorf("")
 	}
 
 	return err
+}
+
+type repoInfoTarget struct {
+	target dep.Target
+	entry  *pkgbuildrepo.Entry
+}
+
+// takeQualifiedPkgbuildRepoTargets removes repo/pkg targets naming a PKGBUILD
+// repo, which pacman would otherwise reject as an unknown sync DB.
+func takeQualifiedPkgbuildRepoTargets(targets []string, index *pkgbuildrepo.Index,
+) (rest []string, repoTargets []repoInfoTarget) {
+	for _, target := range targets {
+		targetInfo := dep.ToTarget(target)
+		if entry, ok := index.Get(targetInfo.Name); ok && targetInfo.DB == entry.RepoName {
+			repoTargets = append(repoTargets, repoInfoTarget{target: targetInfo, entry: entry})
+
+			continue
+		}
+
+		rest = append(rest, target)
+	}
+
+	return rest, repoTargets
+}
+
+func splitPkgbuildRepoTargets(targets []string, index *pkgbuildrepo.Index,
+	concreteOnly bool,
+) (aurTargets []string, repoTargets []repoInfoTarget) {
+	for _, target := range targets {
+		targetInfo := dep.ToTarget(target)
+		if targetInfo.DB != "" {
+			aurTargets = append(aurTargets, target)
+
+			continue
+		}
+
+		var (
+			entry *pkgbuildrepo.Entry
+			ok    bool
+		)
+
+		if concreteOnly {
+			entry, ok = index.GetPackage(targetInfo.Name)
+		} else {
+			entry, ok = index.Get(targetInfo.Name)
+		}
+		if ok {
+			repoTargets = append(repoTargets, repoInfoTarget{target: targetInfo, entry: entry})
+
+			continue
+		}
+
+		aurTargets = append(aurTargets, target)
+	}
+
+	return aurTargets, repoTargets
 }
 
 // PackageSlices separates an input slice into aur and repo slices.

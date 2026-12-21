@@ -70,6 +70,16 @@ func printInfo(logger *text.Logger, config *settings.Configuration, a *aur.Pkg, 
 	logger.Println()
 }
 
+func printPkgbuildRepoInfo(logger *text.Logger, pkg *aur.Pkg, repoName string, extendedInfo bool) {
+	printCommonInfo(logger, repoName, pkg)
+
+	if extendedInfo {
+		printInfoValue(logger, gotext.Get("Package Base"), pkg.PackageBase)
+	}
+
+	logger.Println()
+}
+
 // BiggestPackages prints the name of the ten biggest packages in the system.
 func biggestPackages(logger *text.Logger, dbExecutor db.Executor) {
 	pkgS := dbExecutor.BiggestPackages()
