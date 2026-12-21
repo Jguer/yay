@@ -26,17 +26,45 @@ func (preper *Preparer) runPreDownloadSourcesHooks(ctx context.Context, run *run
 		return err
 	}
 
+	var withoutRepoManaged map[string]string
+
 	for _, hookFn := range preper.hooks {
 		if hookFn.Type != PreDownloadSourcesHook {
 			continue
 		}
 
-		if err := hookFn.Hookfn(ctx, run, w, pkgbuildDirsByBase, installed); err != nil {
+		dirs := pkgbuildDirsByBase
+
+		if hookFn.SkipRepoManaged {
+			if withoutRepoManaged == nil {
+				withoutRepoManaged = dropRepoManagedDirs(pkgbuildDirsByBase, targets)
+			}
+
+			dirs = withoutRepoManaged
+		}
+
+		if err := hookFn.Hookfn(ctx, run, w, dirs, installed); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func dropRepoManagedDirs(pkgbuildDirsByBase map[string]string,
+	targets []map[string]*dep.InstallInfo,
+) map[string]string {
+	filtered := maps.Clone(pkgbuildDirsByBase)
+
+	for _, layer := range targets {
+		for _, info := range layer {
+			if info.Source == dep.PkgbuildRepo {
+				delete(filtered, info.AURBase)
+			}
+		}
+	}
+
+	return filtered
 }
 
 func runAURPreInstallLuaHooks(run *runtime.Runtime, pkgbuildDirsByBase map[string]string,
@@ -152,7 +180,7 @@ func aurTargetPackagesByBase(targets []map[string]*dep.InstallInfo) map[string][
 				continue
 			}
 
-			if info.Source != dep.AUR && info.Source != dep.SrcInfo {
+			if !info.Source.IsBuiltFromSource() {
 				continue
 			}
 

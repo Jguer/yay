@@ -77,13 +77,22 @@ func (i *Index) AddRepo(logger *text.Logger, repoName string, dirs []string) {
 	}
 }
 
+// GetPackage and Get are safe on a nil Index.
 func (i *Index) GetPackage(name string) (*Entry, bool) {
+	if i == nil {
+		return nil, false
+	}
+
 	e, ok := i.byPackageName[name]
 
 	return e, ok
 }
 
 func (i *Index) Get(name string) (*Entry, bool) {
+	if i == nil {
+		return nil, false
+	}
+
 	for _, tier := range []map[string]*Entry{i.byPackageName, i.byPkgbase, i.byProvides} {
 		if e, ok := tier[name]; ok {
 			return e, true

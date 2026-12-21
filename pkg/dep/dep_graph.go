@@ -18,6 +18,7 @@ import (
 	"github.com/Jguer/yay/v13/pkg/db"
 	"github.com/Jguer/yay/v13/pkg/dep/topo"
 	"github.com/Jguer/yay/v13/pkg/intrange"
+	"github.com/Jguer/yay/v13/pkg/pkgbuildrepo"
 	aur "github.com/Jguer/yay/v13/pkg/query"
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
 	"github.com/Jguer/yay/v13/pkg/text"
@@ -29,6 +30,7 @@ type InstallInfo struct {
 	LocalVersion string
 	AURBase      string
 	SyncDBName   string
+	RepoName     string
 	SrcinfoPath  string
 	Maintainer   string
 	Source       Source
@@ -55,6 +57,10 @@ func (s Source) String() string {
 	return SourceNames[s]
 }
 
+func (s Source) IsBuiltFromSource() bool {
+	return s == AUR || s == SrcInfo || s == PkgbuildRepo
+}
+
 const (
 	Explicit Reason = iota // 0
 	Dep                    // 1
@@ -74,22 +80,25 @@ const (
 	Sync
 	Local
 	SrcInfo
+	PkgbuildRepo
 	Missing
 )
 
 var SourceNames = map[Source]string{
-	AUR:     gotext.Get("AUR"),
-	Sync:    gotext.Get("Sync"),
-	Local:   gotext.Get("Local"),
-	SrcInfo: gotext.Get("SRCINFO"),
-	Missing: gotext.Get("Missing"),
+	AUR:          gotext.Get("AUR"),
+	Sync:         gotext.Get("Sync"),
+	Local:        gotext.Get("Local"),
+	SrcInfo:      gotext.Get("SRCINFO"),
+	PkgbuildRepo: gotext.Get("PKGBUILD Repo"),
+	Missing:      gotext.Get("Missing"),
 }
 
 var bgColorMap = map[Source]string{
-	AUR:     "lightblue",
-	Sync:    "lemonchiffon",
-	Local:   "darkolivegreen1",
-	Missing: "tomato",
+	AUR:          "lightblue",
+	Sync:         "lemonchiffon",
+	Local:        "darkolivegreen1",
+	PkgbuildRepo: "lightcyan",
+	Missing:      "tomato",
 }
 
 var colorMap = map[Reason]string{
@@ -105,6 +114,8 @@ type Grapher struct {
 
 	dbExecutor      db.Executor
 	aurClient       aurc.QueryClient
+	pkgbuildRepos   *pkgbuildrepo.Index
+	repoPkgCache    map[*pkgbuildrepo.Entry][]*aurc.Pkg
 	fullGraph       bool // If true, the graph will include all dependencies including already installed ones or repo
 	noConfirm       bool // If true, the graph will not prompt for confirmation
 	noDeps          bool // If true, the graph will not include dependencies
@@ -112,6 +123,15 @@ type Grapher struct {
 	needed          bool // If true, the graph will only include packages that are not installed
 	rebuildTreePkgs map[string]db.IPackage
 	targetMode      parser.TargetMode
+}
+
+func (g *Grapher) SetPkgbuildRepos(index *pkgbuildrepo.Index) {
+	g.pkgbuildRepos = index
+}
+
+// PkgbuildRepos may return nil; Index lookups are nil-safe.
+func (g *Grapher) PkgbuildRepos() *pkgbuildrepo.Index {
+	return g.pkgbuildRepos
 }
 
 func NewGrapher(dbExecutor db.Executor, aurCache aurc.QueryClient,
@@ -127,6 +147,7 @@ func NewGrapher(dbExecutor db.Executor, aurCache aurc.QueryClient,
 		noCheckDeps:   noCheckDeps,
 		needed:        needed,
 		providerCache: make(map[string][]aurc.Pkg, 5),
+		repoPkgCache:  make(map[*pkgbuildrepo.Entry][]*aurc.Pkg),
 		logger:        logger,
 	}
 }
@@ -203,7 +224,15 @@ func (g *Grapher) GraphFromTargets(ctx context.Context,
 		switch target.DB {
 		case "": // unspecified db
 			if g.targetMode == parser.ModeAUR {
-				aurTargets = append(aurTargets, target.Name)
+				handled, err := g.graphPkgbuildRepoTarget(ctx, graph, target)
+				if err != nil {
+					return nil, err
+				}
+
+				if !handled {
+					aurTargets = append(aurTargets, target.Name)
+				}
+
 				continue
 			}
 
@@ -226,10 +255,28 @@ func (g *Grapher) GraphFromTargets(ctx context.Context,
 				return graph, &aur.ErrTargetNotFound{}
 			}
 
+			handled, err := g.graphPkgbuildRepoTarget(ctx, graph, target)
+			if err != nil {
+				return nil, err
+			}
+
+			if handled {
+				continue
+			}
+
 			fallthrough
 		case "aur":
 			aurTargets = append(aurTargets, target.Name)
 		default:
+			handled, err := g.graphPkgbuildRepoTarget(ctx, graph, target)
+			if err != nil {
+				return nil, err
+			}
+
+			if handled {
+				continue
+			}
+
 			pkg, err := g.dbExecutor.SatisfierFromDB(target.Name, target.DB)
 			if err != nil {
 				return nil, err
@@ -359,6 +406,147 @@ func (g *Grapher) GraphFromSrcInfos(ctx context.Context, graph *topo.Graph[strin
 	return graph, nil
 }
 
+func (g *Grapher) repoEntryPkgs(entry *pkgbuildrepo.Entry) ([]*aurc.Pkg, error) {
+	if pkgs, ok := g.repoPkgCache[entry]; ok {
+		return pkgs, nil
+	}
+
+	pkgs, err := PackagesFromSrcinfo(g.dbExecutor, entry.Srcinfo)
+	if err != nil {
+		return nil, err
+	}
+
+	g.repoPkgCache[entry] = pkgs
+
+	return pkgs, nil
+}
+
+func repoInstallInfo(entry *pkgbuildrepo.Entry, pkg *aurc.Pkg, reason Reason) *InstallInfo {
+	return &InstallInfo{
+		Source:      PkgbuildRepo,
+		Reason:      reason,
+		SrcinfoPath: entry.Dir,
+		AURBase:     pkg.PackageBase,
+		RepoName:    entry.RepoName,
+		Version:     pkg.Version,
+	}
+}
+
+func (g *Grapher) graphPkgbuildRepoPkg(ctx context.Context,
+	graph *topo.Graph[string, *InstallInfo], pkg *aurc.Pkg, info *InstallInfo,
+) {
+	g.GraphAURTarget(ctx, graph, pkg, info)
+	g.addDepNodes(ctx, pkg, graph)
+}
+
+// graphPkgbuildRepoTarget reports false when no repo satisfies target, so the
+// caller can fall back to the AUR or a sync DB.
+func (g *Grapher) graphPkgbuildRepoTarget(ctx context.Context,
+	graph *topo.Graph[string, *InstallInfo], target Target,
+) (bool, error) {
+	entry, ok := g.pkgbuildRepos.Get(target.Name)
+	if !ok || (target.DB != "" && target.DB != entry.RepoName) {
+		return false, nil
+	}
+
+	return g.graphPkgbuildRepoEntry(ctx, graph, entry, target.DepString())
+}
+
+// graphPkgbuildRepoEntry reports false when nothing in entry satisfies target,
+// letting the caller fall back to the AUR.
+func (g *Grapher) graphPkgbuildRepoEntry(ctx context.Context,
+	graph *topo.Graph[string, *InstallInfo], entry *pkgbuildrepo.Entry,
+	target string,
+) (handled bool, err error) {
+	aurPkgs, err := g.repoEntryPkgs(entry)
+	if err != nil {
+		return false, err
+	}
+
+	selected := SelectPackagesForTarget(target, entry.Pkgbase, aurPkgs)
+	if len(selected) == 0 {
+		return false, nil
+	}
+
+	for _, pkg := range selected {
+		local := g.dbExecutor.LocalPackage(pkg.Name)
+		if g.needed && local != nil && db.VerCmp(local.Version(), pkg.Version) >= 0 {
+			g.logger.Warnln(gotext.Get("%s is up to date -- skipping", text.Cyan(pkg.Name+"-"+pkg.Version)))
+
+			continue
+		}
+
+		reason := Explicit
+		if local != nil {
+			reason = Reason(local.Reason())
+		}
+
+		g.graphPkgbuildRepoPkg(ctx, graph, pkg, repoInstallInfo(entry, pkg, reason))
+	}
+
+	return true, nil
+}
+
+// graphPkgbuildRepoDep returns the name of the package graphed for dep, or ""
+// if no output of entry satisfies it.
+func (g *Grapher) graphPkgbuildRepoDep(ctx context.Context,
+	graph *topo.Graph[string, *InstallInfo], entry *pkgbuildrepo.Entry, dep string, reason Reason,
+) (string, error) {
+	aurPkgs, err := g.repoEntryPkgs(entry)
+	if err != nil {
+		return "", err
+	}
+
+	for _, pkg := range aurPkgs {
+		if satisfiesAur(dep, pkg) {
+			g.graphPkgbuildRepoPkg(ctx, graph, pkg, repoInstallInfo(entry, pkg, g.localReason(pkg.Name, reason)))
+
+			return pkg.Name, nil
+		}
+	}
+
+	return "", nil
+}
+
+func (g *Grapher) GraphPkgbuildRepoUpgrade(ctx context.Context,
+	graph *topo.Graph[string, *InstallInfo], entry *pkgbuildrepo.Entry,
+	name, localVersion string, reason Reason, devel bool,
+) error {
+	aurPkgs, err := g.repoEntryPkgs(entry)
+	if err != nil {
+		return err
+	}
+
+	for _, pkg := range aurPkgs {
+		if pkg.Name != name {
+			continue
+		}
+
+		info := repoInstallInfo(entry, pkg, reason)
+		info.LocalVersion = localVersion
+		info.Upgrade = true
+		info.Devel = devel
+		if devel {
+			info.Version = "latest-commit"
+		}
+
+		g.graphPkgbuildRepoPkg(ctx, graph, pkg, info)
+	}
+
+	return nil
+}
+
+// localReason never demotes an installed explicit package to a dependency.
+func (g *Grapher) localReason(name string, reason Reason) Reason {
+	if localPkg := g.dbExecutor.LocalPackage(name); localPkg != nil {
+		if r := Reason(localPkg.Reason()); r < reason {
+			return r
+		}
+	}
+
+	return reason
+}
+
 func (g *Grapher) AddDepsForPkgs(ctx context.Context, pkgs []*aur.Pkg, graph *topo.Graph[string, *InstallInfo]) {
 	for _, pkg := range pkgs {
 		g.addDepNodes(ctx, pkg, graph)
@@ -461,7 +649,7 @@ func (g *Grapher) GraphAURTarget(ctx context.Context,
 
 	g.ValidateAndSetNodeInfo(graph, pkg.Name, &topo.NodeInfo[*InstallInfo]{
 		Color:      colorMap[instalInfo.Reason],
-		Background: bgColorMap[AUR],
+		Background: bgColorMap[instalInfo.Source],
 		Value:      instalInfo,
 	})
 
@@ -791,6 +979,36 @@ func (g *Grapher) addNodes(
 	}
 	pending = keep
 
+	if g.pkgbuildRepos != nil {
+		keep = pending[:0]
+		for _, depString := range pending {
+			depName, _, _ := splitDep(depString)
+
+			entry, ok := g.pkgbuildRepos.Get(depName)
+			if !ok {
+				keep = append(keep, depString)
+
+				continue
+			}
+
+			pkgName, err := g.graphPkgbuildRepoDep(ctx, graph, entry, depString, depType)
+			if err != nil || pkgName == "" {
+				if err != nil {
+					g.logger.Warnln("pkgbuild repo dep warn:", depString, parentPkgName, err)
+				}
+
+				keep = append(keep, depString)
+
+				continue
+			}
+
+			if err := graph.DependOn(pkgName, parentPkgName); err != nil {
+				g.logger.Warnln("pkgbuild repo dep warn:", depString, parentPkgName, err)
+			}
+		}
+		pending = keep
+	}
+
 	// Check AUR
 	pkgsToAdd, missing := g.findDepsFromAUR(ctx, graph, parentPkgName, pending)
 	for i := range pkgsToAdd {
@@ -916,6 +1134,23 @@ func (g *Grapher) provideMenu(dep string, options []aur.Pkg) *aur.Pkg {
 
 		return &options[num-1]
 	}
+}
+
+// SelectPackagesForTarget returns the outputs of pkgs satisfying target. A bare
+// pkgbase target with no matching output selects every output.
+func SelectPackagesForTarget(target, pkgbase string, pkgs []*aur.Pkg) []*aur.Pkg {
+	selected := make([]*aur.Pkg, 0, len(pkgs))
+	for _, pkg := range pkgs {
+		if satisfiesAur(target, pkg) {
+			selected = append(selected, pkg)
+		}
+	}
+
+	if len(selected) == 0 && target == pkgbase {
+		return slices.Clone(pkgs)
+	}
+
+	return selected
 }
 
 // PackagesFromSrcinfo converts repository metadata into package metadata used
