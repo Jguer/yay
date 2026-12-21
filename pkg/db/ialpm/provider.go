@@ -61,11 +61,10 @@ func newProviderQuestionBindings() (providerQuestionBindings, error) {
 	return bindings, nil
 }
 
-func (b providerQuestionBindings) decode(ptr uintptr) ([]provider, string) {
+func (b providerQuestionBindings) decode(ptr uintptr) (providers []provider, dependency string) {
 	var question providerQuestion
 	b.copyMemory(unsafe.Pointer(&question), ptr, unsafe.Sizeof(question))
 
-	var providers []provider
 	var node providerListNode
 	for ptr := question.providers; ptr != 0; ptr = node.next {
 		b.copyMemory(unsafe.Pointer(&node), ptr, unsafe.Sizeof(node))
@@ -75,9 +74,9 @@ func (b providerQuestionBindings) decode(ptr uintptr) ([]provider, string) {
 		})
 	}
 
-	if dependency := b.dependencyText(question.dependency); dependency != nil {
-		defer b.free(dependency)
-		return providers, string(unsafe.Slice(dependency, b.stringLength(dependency)))
+	if text := b.dependencyText(question.dependency); text != nil {
+		defer b.free(text)
+		return providers, string(unsafe.Slice(text, b.stringLength(text)))
 	}
 
 	return providers, ""

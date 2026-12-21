@@ -37,7 +37,7 @@ func TestSyncSatisfierSelectsProvider(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, writer.Close())
-	require.NoError(t, os.WriteFile(filepath.Join(syncDir, "test.db"), archive.Bytes(), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(syncDir, "test.db"), archive.Bytes(), 0o600))
 
 	var output bytes.Buffer
 	logger := text.NewLogger(&output, &output, strings.NewReader("2\n"), false, "test")

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	alpm "github.com/Jguer/dyalpm"
@@ -183,20 +184,21 @@ func (ae *AlpmExecutor) selectProvider(question alpm.Question, bindings provider
 	if len(providers) == 0 {
 		return
 	}
-	str := text.Bold(gotext.Get("There are %[1]d providers available for %[2]s:", len(providers), dependency))
+	var menu strings.Builder
+	menu.WriteString(text.Bold(gotext.Get("There are %[1]d providers available for %[2]s:", len(providers), dependency)))
 
 	var dbName string
 
 	for i, provider := range providers {
 		if dbName != provider.repository {
 			dbName = provider.repository
-			str += "\n"
-			str += ae.log.SprintOperationInfo(gotext.Get("Repository"), " ", dbName, "\n    ")
+			menu.WriteByte('\n')
+			menu.WriteString(ae.log.SprintOperationInfo(gotext.Get("Repository"), " ", dbName, "\n    "))
 		}
-		str += fmt.Sprintf("%d) %s ", i+1, provider.name)
+		fmt.Fprintf(&menu, "%d) %s ", i+1, provider.name)
 	}
 
-	ae.log.OperationInfoln(str)
+	ae.log.OperationInfoln(menu.String())
 
 	for {
 		ae.log.Println(gotext.Get("\nEnter a number (default=1): "))
