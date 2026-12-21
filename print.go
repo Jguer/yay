@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,9 +26,8 @@ import (
 	"github.com/Jguer/yay/v13/pkg/upgrade"
 )
 
-// printInfo prints package info like pacman -Si.
-func printInfo(logger *text.Logger, config *settings.Configuration, a *aur.Pkg, extendedInfo bool) {
-	printInfoValue(logger, gotext.Get("Repository"), "aur")
+func printCommonInfo(logger *text.Logger, repository string, a *aur.Pkg) {
+	printInfoValue(logger, gotext.Get("Repository"), repository)
 	printInfoValue(logger, gotext.Get("Name"), a.Name)
 	printInfoValue(logger, gotext.Get("Version"), a.Version)
 	printInfoValue(logger, gotext.Get("Description"), a.Description)
@@ -41,6 +41,11 @@ func printInfo(logger *text.Logger, config *settings.Configuration, a *aur.Pkg, 
 	printInfoValue(logger, gotext.Get("Check Deps"), a.CheckDepends...)
 	printInfoValue(logger, gotext.Get("Conflicts With"), a.Conflicts...)
 	printInfoValue(logger, gotext.Get("Replaces"), a.Replaces...)
+}
+
+// printInfo prints package info like pacman -Si.
+func printInfo(logger *text.Logger, config *settings.Configuration, a *aur.Pkg, extendedInfo bool) {
+	printCommonInfo(logger, "aur", a)
 	printInfoValue(logger, gotext.Get("AUR URL"), config.AURURL+"/packages/"+a.Name)
 	printInfoValue(logger, gotext.Get("First Submitted"), text.FormatTimeQuery(a.FirstSubmitted))
 	printInfoValue(logger, gotext.Get("Keywords"), a.Keywords...)
@@ -101,12 +106,26 @@ func localStatistics(ctx context.Context, run *runtime.Runtime, dbExecutor db.Ex
 	biggestPackages(run.Logger, dbExecutor)
 	run.Logger.Println(text.Bold(text.Cyan("===========================================")))
 
-	aurData, err := run.AURClient.Get(ctx, &aur.Query{
-		Needles: remoteNames,
-		By:      aur.Name,
-	})
+	pkgbuildRepoIndex, err := loadPkgbuildRepoIndex(ctx, run, false)
 	if err != nil {
 		return err
+	}
+
+	remoteNames = slices.DeleteFunc(slices.Clone(remoteNames), func(name string) bool {
+		_, owned := pkgbuildRepoIndex.GetPackage(name)
+
+		return owned
+	})
+
+	var aurData []aur.Pkg
+	if len(remoteNames) > 0 {
+		aurData, err = run.AURClient.Get(ctx, &aur.Query{
+			Needles: remoteNames,
+			By:      aur.Name,
+		})
+		if err != nil {
+			return err
+		}
 	}
 
 	warnings := query.NewWarnings(run.Logger.Child("warnings"))
@@ -136,6 +155,10 @@ func printUpdateList(ctx context.Context, run *runtime.Runtime, cmdArgs *parser.
 	grapher := dep.NewGrapher(dbExecutor, run.AURClient, false, true,
 		false, false, cmdArgs.ExistsArg("needed"), logger.Child("grapher"))
 
+	if err := attachPkgbuildRepos(ctx, run, grapher, false); err != nil {
+		return err
+	}
+
 	upService := upgrade.NewUpgradeService(
 		grapher, run.AURClient, dbExecutor, run.VCSStore,
 		run.Cfg, true, logger.Child("upgrade"))
@@ -163,7 +186,7 @@ func printUpdateList(ctx context.Context, run *runtime.Runtime, cmdArgs *parser.
 		if noTargets || targets.Contains(pkgName) {
 			if ii.Source == dep.Sync && foreignFilter {
 				return nil
-			} else if ii.Source == dep.AUR && nativeFilter {
+			} else if ii.Source.IsBuiltFromSource() && nativeFilter {
 				return nil
 			}
 
