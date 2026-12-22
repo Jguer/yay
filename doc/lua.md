@@ -150,6 +150,97 @@ out of the clean and diff menus and `CleanAfter`, because they may be your own
 checkout and those run `git reset --hard` and `git clean`. Clean them through
 the repository's own workflow.
 
+## Package providers with `yay.register_provider`
+
+<p class="api-since">Available from yay v13.1.0</p>
+
+A provider plugs another package manager, such as flatpak or Homebrew, into
+yay's search, info, install and upgrade commands. yay ships none by default.
+
+```lua
+yay.register_provider("brew", {
+  -- Optional. terms is the list of search words. Return a list of results.
+  search = function(terms)
+    return {
+      { name = "firefox", version = "128.0", description = "Web browser" },
+    }
+  end,
+
+  -- Optional. Print package details; yay shows the output as is.
+  info = function(names)
+    yay.run({ "brew", "info", unpack(names) })
+  end,
+
+  -- names are result names, or what the user typed after "brew/".
+  install = function(names, opts)
+    yay.run({ "brew", "install", unpack(names) })
+  end,
+
+  -- Optional, together with update. Return the pending updates.
+  outdated = function()
+    return {
+      { name = "firefox", local_version = "127.0", version = "128.0" },
+    }
+  end,
+
+  -- names are the updates left after exclusions. It is never empty.
+  update = function(names, opts)
+    yay.run({ "brew", "upgrade", unpack(names) })
+  end,
+})
+```
+
+`opts.noconfirm` is `true` when yay runs with `--noconfirm`. `install` may be
+left out only by a provider that has nothing but `outdated` and `update`, with or without `info`.
+
+In both result lists, `name` is required and must be the identifier `info`,
+`install` and `update` expect. The other fields are optional strings.
+
+Provider names start with a lowercase letter, followed by lowercase letters,
+digits, `.`, `_` or `-`. They cannot be `aur` or match a pacman or PKGBUILD
+repository.
+
+### What each command does
+
+| Command | Providers |
+|---|---|
+| `yay foo`, `yay -Ss foo` | Searched. Results are listed after the repositories and the AUR, in registration order. |
+| `yay -Si foo brew/bar` | Shows `foo` natively, then `bar` with `brew`. An error does not hide the other packages. |
+| `yay -S brew/foo` | Installs `foo` with `brew` only. |
+| `yay -S foo brew/bar` | Installs `foo` natively, then `bar` with `brew`. Stops at the first error. |
+| `yay`, `yay -Syu`, `yay -Su` | Lists `outdated` packages in the upgrade menu, runs the native upgrade, then each `update`. |
+
+Providers are skipped with `--aur`, `--repo` and `--downloadonly`, and by
+`yay -Ssq`, whose bare names could not be traced back to a provider.
+
+Provider updates are at the top of the upgrade menu and can be excluded by
+number or by provider name. The package manager may still update an excluded
+package if one you kept depends on it. If `outdated` fails, that provider is not
+updated.
+
+Upgrades are not a single transaction. A failing `update` does not stop the
+next provider, and neither do AUR packages that fail to build. If the native
+upgrade stops for any other reason, including you declining it, no provider
+runs. yay exits with an error if anything failed.
+
+A failed search is reported and the other results are still shown. Each
+`search` and `outdated` is stopped after 30 seconds.
+
+`-R` and `-Q` (including `-Qu`) do not know about providers. Use the package
+manager's own commands for those. `yay -Si foo` without a prefix also only looks
+in the repositories and the AUR.
+
+### Running commands
+
+Both functions take a list of strings and do not use a shell, so search terms
+need no quoting. They are available in provider callbacks and hooks, but not
+while `init.lua` is loading.
+
+- `yay.run(argv)` runs a command attached to the terminal and raises an error if
+  it fails.
+- `yay.capture(argv)` returns the command's trimmed standard output and its exit
+  code. It raises an error only if the command cannot be run.
+
 ## Logging with `yay.log`
 
 <p class="api-since">Available from yay v13.0.0</p>
@@ -246,7 +337,8 @@ Returned exclusions must name packages from `event.data.upgrades`. Unknown
 names are treated as hook errors so typos do not silently upgrade the wrong
 package. Pulled dependencies are visible in `event.data.pulled_dependencies`,
 but they are removed only when pruning an excluded upgrade candidate requires
-it.
+it. Provider packages have the provider name as `repository`; exclude them as
+`"repository/name"`, for example `"brew/firefox"`.
 
 ### UpgradeSelect event
 
@@ -518,14 +610,14 @@ the **unfiltered** results are shown rather than aborting the command.
   data = {
     results = {
       {
-        source          = "aur",      -- "aur" or the pacman DB name (e.g. "core", "extra")
+        source          = "aur",      -- "aur", the pacman DB name (e.g. "core", "extra") or a provider name
         name            = "pkgname",
         description     = "A useful package",
-        base            = "pkgbase",
-        votes           = 123,        -- -1 for sync packages
-        popularity      = 1.23,       -- -1 for sync packages
-        first_submitted = 1700000000, -- -1 for sync packages
-        last_modified   = 1700000001, -- -1 for sync packages
+        base            = "pkgbase",  -- "" for provider results
+        votes           = 123,        -- -1 unless from the AUR
+        popularity      = 1.23,       -- -1 unless from the AUR
+        first_submitted = 1700000000, -- -1 unless from the AUR
+        last_modified   = 1700000001, -- -1 unless from the AUR
       },
       -- …
     },
@@ -568,7 +660,8 @@ The menu number prefix (magenta index shown in the number menu) is always
 prepended by yay itself; the callback controls only the package portion of the
 line. `-q`/`--quiet` (minimal verbosity) is unaffected — name-only output
 never calls these hooks. Hook errors are logged and that row falls back to
-default rendering rather than aborting the command.
+default rendering rather than aborting the command. Provider results
+always use the default rendering.
 
 Multiple hooks of the same event **run in registration order**; the **last**
 hook that returns a non-`nil` string wins. A later hook returning `nil` does

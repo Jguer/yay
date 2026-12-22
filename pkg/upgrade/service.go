@@ -36,6 +36,11 @@ type UpgradeService struct {
 	noConfirm  bool
 
 	AURWarnings *query.AURWarnings
+
+	// ProviderUpgrades are Lua provider updates to offer in the menu.
+	// UserExcludeUpgrades removes the excluded ones. They stay out of the graph,
+	// where they could collide with a pacman package of the same name.
+	ProviderUpgrades []Upgrade
 }
 
 func NewUpgradeService(grapher *dep.Grapher, aurCache aur.QueryClient,
@@ -386,7 +391,11 @@ func (u *UpgradeService) upgradeSelection(graph *topo.Graph[string, *dep.Install
 	slices.SortFunc(repoUp.Up, repoUp.compare)
 	slices.SortFunc(aurUp.Up, aurUp.compare)
 
-	allUp := UpSlice{Repos: append(repoUp.Repos, aurUp.Repos...)}
+	// Provider rows come first so they don't change the numbers of native ones.
+	allUp := UpSlice{
+		Up:    slices.Clone(u.ProviderUpgrades),
+		Repos: append(repoUp.Repos, aurUp.Repos...),
+	}
 	for i := range repoUp.Up {
 		if repoUp.Up[i].LocalVersion == "" && repoUp.Up[i].Reason != alpm.PkgReasonExplicit {
 			allUp.PulledDeps = append(allUp.PulledDeps, repoUp.Up[i])
@@ -420,6 +429,9 @@ func (u *UpgradeService) runUpgradeSelectHook(graph *topo.Graph[string, *dep.Ins
 	}
 
 	excluded = u.pruneUpgradeNames(graph, result.Exclude)
+	u.ProviderUpgrades = slices.DeleteFunc(u.ProviderUpgrades, func(up Upgrade) bool {
+		return slices.Contains(result.Exclude, up.Repository+"/"+up.Name)
+	})
 
 	return excluded, result.SkipMenu, nil
 }
@@ -454,7 +466,8 @@ func (u *UpgradeService) printUpgradeSelection(allUp UpSlice) {
 // userExcludeUpgrades asks the user which packages to exclude from the upgrade and
 // removes them from the graph
 func (u *UpgradeService) UserExcludeUpgrades(graph *topo.Graph[string, *dep.InstallInfo]) ([]string, error) {
-	if graph.Len() == 0 {
+	providerCount := len(u.ProviderUpgrades)
+	if graph.Len() == 0 && providerCount == 0 {
 		return []string{}, nil
 	}
 	allUp := u.upgradeSelection(graph)
@@ -466,7 +479,7 @@ func (u *UpgradeService) UserExcludeUpgrades(graph *topo.Graph[string, *dep.Inst
 	if skipMenu {
 		return excluded, nil
 	}
-	if len(excluded) > 0 {
+	if len(excluded) > 0 || len(u.ProviderUpgrades) != providerCount {
 		// The hook pruned packages; refresh the selection to reflect the
 		// smaller graph and skip the menu if nothing is left to upgrade.
 		allUp = u.upgradeSelection(graph)
@@ -497,29 +510,31 @@ func (u *UpgradeService) UserExcludeUpgrades(graph *topo.Graph[string, *dep.Inst
 		return excluded, nil
 	}
 
+	keptProviderUpgrades := []Upgrade{}
+
 	for i := range allUp.Up {
 		up := &allUp.Up[i]
 		upgradeID := len(allUp.Up) - i
 
-		// check if user wants to exclude specific things (true) or include specific things
-		if noIncludes {
-			// exclude repositories mentioned by the user
-			if otherExclude.Contains(up.Repository) {
-				u.log.Debugln("pruning", up.Name)
-				excluded = append(excluded, graph.Prune(up.Name)...)
-			}
-			// exclude packages mentioned by the user
-			if exclude.Get(upgradeID) {
-				u.log.Debugln("pruning", up.Name)
-				excluded = append(excluded, graph.Prune(up.Name)...)
-			}
-
+		// exclude packages and repositories mentioned by the user
+		drop := otherExclude.Contains(up.Repository) || exclude.Get(upgradeID)
+		if !noIncludes {
 			// If the user explicitly wants to include a package/repository, exclude everything else
-		} else if !include.Get(upgradeID) && !otherInclude.Contains(up.Repository) {
+			drop = !include.Get(upgradeID) && !otherInclude.Contains(up.Repository)
+		}
+
+		isProvider := i < len(u.ProviderUpgrades)
+
+		switch {
+		case drop && !isProvider:
 			u.log.Debugln("pruning", up.Name)
 			excluded = append(excluded, graph.Prune(up.Name)...)
+		case !drop && isProvider:
+			keptProviderUpgrades = append(keptProviderUpgrades, *up)
 		}
 	}
+
+	u.ProviderUpgrades = keptProviderUpgrades
 
 	return excluded, nil
 }

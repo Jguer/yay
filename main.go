@@ -141,9 +141,17 @@ func main() {
 
 	if luaEngine != nil {
 		luaEngine.SetLogger(run.Logger.Child("lua"))
+		luaEngine.SetRunner(run.CmdBuilder)
 	}
 	run.Lua = luaEngine
 	run.QueryBuilder.SetLua(luaEngine)
+
+	if err = checkProviderNames(run); err != nil {
+		fallbackLog.Errorln(err)
+		ret = 1
+
+		return
+	}
 
 	dbExecutor, err := ialpm.NewExecutor(run.PacmanConf, run.Logger.Child("db"))
 	if err != nil {

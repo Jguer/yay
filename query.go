@@ -25,12 +25,14 @@ import (
 func syncSearch(ctx context.Context, pkgS []string,
 	dbExecutor db.Executor, queryBuilder query.Builder, verbose bool,
 ) error {
-	queryBuilder.Execute(ctx, dbExecutor, pkgS)
-
-	searchMode := query.Minimal
-	if verbose {
-		searchMode = query.Detailed
+	searchMode := query.Detailed
+	if !verbose {
+		searchMode = query.Minimal
+		// Bare names get piped back into yay -S, which would resolve them natively.
+		queryBuilder.SkipProviders()
 	}
+
+	queryBuilder.Execute(ctx, dbExecutor, pkgS)
 
 	return queryBuilder.Results(dbExecutor, searchMode)
 }

@@ -4,6 +4,7 @@ package upgrade
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -911,6 +912,64 @@ func TestUpgradeService_UserExcludeUpgradesLuaHookFallsThroughToNativeMenu(t *te
 	assert.False(t, graph.Exists("yay"))
 	assert.False(t, graph.Exists("example-git"))
 	assert.False(t, graph.Exists("new-dep"))
+}
+
+// The provider packages share names with native ones, which must stay independent.
+func TestUpgradeService_UserExcludeUpgradesProviderRows(t *testing.T) {
+	t.Parallel()
+
+	const hook = `yay.create_autocmd("UpgradeSelect", { callback = function(event)
+		local first = event.data.upgrades[1]
+		assert(first.id == 5 and first.repository == "brew" and first.name == "yay")
+		return { exclude = { %s }, skip_menu = %s }
+	end })`
+
+	for name, tt := range map[string]struct {
+		input, hook  string
+		emptyGraph   bool
+		wantExcluded []string
+		wantKept     []string
+	}{
+		"keep all":               {input: "\n", wantKept: []string{"yay", "linux"}},
+		"provider row":           {input: "5\n", wantKept: []string{"linux"}},
+		"native number unmoved":  {input: "1\n", wantExcluded: []string{"yay"}, wantKept: []string{"yay", "linux"}},
+		"provider name":          {input: "brew\n", wantKept: []string{}},
+		"only provider":          {input: "^brew\n", wantExcluded: []string{"yay", "linux", "example-git", "new-dep"}, wantKept: []string{"yay", "linux"}},
+		"no native upgrades":     {input: "2\n", emptyGraph: true, wantKept: []string{"linux"}},
+		"hook excludes provider": {hook: fmt.Sprintf(hook, `"brew/yay"`, "true"), wantKept: []string{"linux"}},
+		"hook excludes native":   {hook: fmt.Sprintf(hook, `"yay"`, "true"), wantExcluded: []string{"yay"}, wantKept: []string{"yay", "linux"}},
+		"hook then menu":         {hook: fmt.Sprintf(hook, `"brew/yay"`, "false"), input: "4\n", wantKept: []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			engine := settingslua.New()
+			defer engine.Close()
+			require.NoError(t, engine.L.DoString(`yay.register_provider("brew", { outdated = print, update = print })`))
+			require.NoError(t, engine.L.DoString(tt.hook))
+
+			graph := newUpgradeSelectTestGraph(t)
+			if tt.emptyGraph {
+				graph = dep.NewGraph()
+			}
+
+			u := newUpgradeSelectTestService(strings.NewReader(tt.input), engine)
+			u.ProviderUpgrades = []Upgrade{
+				{Repository: "brew", Name: "yay", LocalVersion: "1", RemoteVersion: "2"},
+				{Repository: "brew", Name: "linux"},
+			}
+
+			excluded, err := u.UserExcludeUpgrades(graph)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tt.wantExcluded, excluded)
+
+			kept := []string{}
+			for i := range u.ProviderUpgrades {
+				kept = append(kept, u.ProviderUpgrades[i].Name)
+			}
+			assert.Equal(t, tt.wantKept, kept)
+		})
+	}
 }
 
 func TestUpgradeService_Warnings(t *testing.T) {

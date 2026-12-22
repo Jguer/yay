@@ -66,7 +66,7 @@ func TestSyncInstallTargetMode(t *testing.T) {
 			require.NoError(t, args.AddArg("S"))
 			args.AddTarget("missing")
 
-			err := syncInstall(t.Context(), run, args, dbExecutor)
+			err := syncInstall(t.Context(), run, args, dbExecutor, nil)
 			require.ErrorAs(t, err, new(*query.ErrTargetNotFound))
 			if mode == parser.ModeAUR {
 				require.Positive(t, aurCalls)

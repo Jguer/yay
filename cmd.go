@@ -447,9 +447,9 @@ func handleSync(ctx context.Context, run *runtime.Runtime, cmdArgs *parser.Argum
 		return run.CmdBuilder.Show(run.CmdBuilder.BuildPacmanCmd(ctx,
 			cmdArgs, run.Cfg.Mode, settings.NoConfirm))
 	case cmdArgs.ExistsArg("i", "info"):
-		return syncInfo(ctx, run, cmdArgs, targets, dbExecutor)
+		return syncInfoWithProviders(ctx, run, cmdArgs, dbExecutor)
 	case cmdArgs.ExistsArg("u", "sysupgrade") || len(cmdArgs.Targets) > 0:
-		return syncInstall(ctx, run, cmdArgs, dbExecutor)
+		return syncInstallWithProviders(ctx, run, cmdArgs, dbExecutor)
 	case cmdArgs.ExistsArg("y", "refresh"):
 		return run.CmdBuilder.Show(run.CmdBuilder.BuildPacmanCmd(ctx,
 			cmdArgs, run.Cfg.Mode, settings.NoConfirm))
@@ -473,6 +473,10 @@ func displayNumberMenu(ctx context.Context, run *runtime.Runtime, pkgS []string,
 	queryBuilder query.Builder, cmdArgs *parser.Arguments,
 ) error {
 	queryBuilder.Execute(ctx, dbExecutor, pkgS)
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	if err := queryBuilder.Results(dbExecutor, query.NumberMenu); err != nil {
 		return err
@@ -505,7 +509,7 @@ func displayNumberMenu(ctx context.Context, run *runtime.Runtime, pkgS []string,
 		return nil
 	}
 
-	return syncInstall(ctx, run, cmdArgs, dbExecutor)
+	return syncInstallWithProviders(ctx, run, cmdArgs, dbExecutor)
 }
 
 func syncList(ctx context.Context, run *runtime.Runtime,
