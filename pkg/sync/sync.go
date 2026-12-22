@@ -99,6 +99,10 @@ func (o *OperationService) Run(ctx context.Context, run *runtime.Runtime,
 		return errIncompatible
 	}
 
+	if errTakeover := confirmRepoTakeovers(o.logger, srcInfo.RepoTakeovers(targets)); errTakeover != nil {
+		return errTakeover
+	}
+
 	if errPGP := srcInfo.CheckPGPKeys(ctx); errPGP != nil {
 		return errPGP
 	}
@@ -140,18 +144,35 @@ func (o *OperationService) manualConfirmRequired(cmdArgs *parser.Arguments) bool
 }
 
 func confirmIncompatible(logger *text.Logger, incompatible []string) error {
-	if len(incompatible) > 0 {
-		logger.Warnln(gotext.Get("The following packages are not compatible with your architecture:"))
+	return confirmList(logger, incompatible,
+		gotext.Get("The following packages are not compatible with your architecture:"),
+		gotext.Get("Try to build them anyway?"), true)
+}
 
-		for _, pkg := range incompatible {
-			logger.Print("  " + text.Cyan(pkg))
-		}
+// confirmRepoTakeovers asks before a PKGBUILD-built package replaces one installed from a
+// signed repository. Defaults to no, so --noconfirm aborts instead of silently swapping it.
+func confirmRepoTakeovers(logger *text.Logger, takeovers []string) error {
+	return confirmList(logger, takeovers,
+		gotext.Get("The following packages will replace packages that came from a repository but are no longer in it:"),
+		gotext.Get("Proceed with these replacements?"), false)
+}
 
-		logger.Println()
+// confirmList warns about items and asks whether to continue; preset is the --noconfirm answer.
+func confirmList(logger *text.Logger, items []string, header, question string, preset bool) error {
+	if len(items) == 0 {
+		return nil
+	}
 
-		if !logger.ContinueTask(gotext.Get("Try to build them anyway?"), true, settings.NoConfirm) {
-			return &settings.ErrUserAbort{}
-		}
+	logger.Warnln(header)
+
+	for _, item := range items {
+		logger.Print("  " + text.Cyan(item))
+	}
+
+	logger.Println()
+
+	if !logger.ContinueTask(question, preset, settings.NoConfirm) {
+		return &settings.ErrUserAbort{}
 	}
 
 	return nil

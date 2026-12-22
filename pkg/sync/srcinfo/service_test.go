@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	alpm "github.com/Jguer/dyalpm"
 	gosrc "github.com/Morganamilo/go-srcinfo"
 
 	"github.com/stretchr/testify/assert"
@@ -165,4 +166,57 @@ func TestService_UpdateVCSStore(t *testing.T) {
 	err := srv.UpdateVCSStore(context.Background(), targets, ignore)
 	assert.NoError(t, err)
 	assert.ElementsMatch(t, []string{"pkg1", "pkg2"}, vcsStore.Updates)
+}
+
+func TestService_RepoTakeovers(t *testing.T) {
+	t.Parallel()
+
+	signed := alpm.PkgValidationSignature | alpm.PkgValidationSHA256Sum
+	// Installed packages that no sync repo ships anymore.
+	remote := map[string]mock.IPackage{
+		"foo": &mock.Package{PName: "foo", PValidation: signed},
+		"bar": &mock.Package{PName: "bar", PValidation: signed},
+		"baz": &mock.Package{PName: "baz", PValidation: alpm.PkgValidationNone},
+		"qux": &mock.Package{PName: "qux", PValidation: signed},
+	}
+
+	srv := &Service{
+		log: newTestLogger(),
+		dbExecutor: &mock.DBExecutor{InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return remote
+		}},
+		srcInfos: map[string]*gosrc.Srcinfo{
+			// conflicts with a package a repo still ships (not in remote): pacman handles it
+			"repo-git": {Packages: []gosrc.Package{{
+				Pkgname:   "repo-git",
+				Conflicts: []gosrc.ArchString{{Value: "repo"}},
+			}}},
+			// same name as a signed installed package
+			"foo": {Packages: []gosrc.Package{{Pkgname: "foo"}}},
+			// conflicts with versioned constraint and replaces the same package: reported once
+			"bar-git": {Packages: []gosrc.Package{{
+				Pkgname:   "bar-git",
+				Conflicts: []gosrc.ArchString{{Value: "bar>=1.0"}},
+				Replaces:  []gosrc.ArchString{{Value: "bar"}},
+			}}},
+			// conflicts only with an unsigned (locally built) package
+			"baz-bin": {Packages: []gosrc.Package{{
+				Pkgname:   "baz-bin",
+				Conflicts: []gosrc.ArchString{{Value: "baz"}},
+			}}},
+			// base-level conflicts apply to split packages, but only targets are checked
+			"split": {
+				PackageBase: gosrc.PackageBase{Pkgbase: "split"},
+				Package:     gosrc.Package{Conflicts: []gosrc.ArchString{{Value: "qux"}}},
+				Packages:    []gosrc.Package{{Pkgname: "split-a"}, {Pkgname: "split-b"}},
+			},
+		},
+	}
+
+	targets := []map[string]*dep.InstallInfo{
+		{"foo": {}, "bar-git": {}, "baz-bin": {}, "repo-git": {}},
+		{"split-a": {}},
+	}
+
+	assert.Equal(t, []string{"bar-git -> bar", "foo -> foo", "split-a -> qux"}, srv.RepoTakeovers(targets))
 }

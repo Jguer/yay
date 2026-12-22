@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	gosrc "github.com/Morganamilo/go-srcinfo"
 	"github.com/leonelquinteros/gotext"
@@ -68,6 +69,45 @@ nextpkg:
 	return incompatible, nil
 }
 
+// RepoTakeovers lists target packages built from a PKGBUILD that would replace an
+// installed package which came from a signed repository that no longer ships it, either by sharing its name
+// or by listing it in conflicts/replaces. Entries are formatted as "new -> installed".
+func (s *Service) RepoTakeovers(targets []map[string]*dep.InstallInfo) []string {
+	targetPackages := targetNames(targets)
+	remote := s.dbExecutor.InstalledRemotePackages() // installed and in no sync repo
+
+	takeovers := []string{}
+	for _, srcinfo := range s.srcInfos {
+		for _, pkg := range srcinfo.SplitPackages() {
+			if _, ok := targetPackages[pkg.Pkgname]; !ok {
+				continue
+			}
+
+			for _, rel := range slices.Concat([]gosrc.ArchString{{Value: pkg.Pkgname}}, pkg.Conflicts, pkg.Replaces) {
+				name := dep.DepName(rel.Value)
+				if local, ok := remote[name]; ok && db.InstalledFromRepo(local) {
+					takeovers = append(takeovers, pkg.Pkgname+" -> "+name)
+				}
+			}
+		}
+	}
+
+	slices.Sort(takeovers)
+
+	return slices.Compact(takeovers)
+}
+
+func targetNames(targets []map[string]*dep.InstallInfo) map[string]struct{} {
+	names := make(map[string]struct{})
+	for _, target := range targets {
+		for pkgName := range target {
+			names[pkgName] = struct{}{}
+		}
+	}
+
+	return names
+}
+
 func (s *Service) CheckPGPKeys(ctx context.Context) error {
 	if !s.cfg.PGPFetch {
 		return nil
@@ -79,12 +119,7 @@ func (s *Service) CheckPGPKeys(ctx context.Context) error {
 
 func (s *Service) UpdateVCSStore(ctx context.Context, targets []map[string]*dep.InstallInfo, ignore map[string]error,
 ) error {
-	targetPackages := make(map[string]struct{})
-	for _, target := range targets {
-		for pkgName := range target {
-			targetPackages[pkgName] = struct{}{}
-		}
-	}
+	targetPackages := targetNames(targets)
 
 	for _, srcinfo := range s.srcInfos {
 		if srcinfo.Source == nil {

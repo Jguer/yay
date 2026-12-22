@@ -70,3 +70,10 @@ type Executor interface {
 
 	SetLogger(logger *text.Logger)
 }
+
+// InstalledFromRepo reports whether an installed package was verified by signature,
+// i.e. it came from a signed sync repository rather than a local makepkg build.
+func InstalledFromRepo(pkg IPackage) bool {
+	v, ok := pkg.(interface{ PkgValidation() alpm.PkgValidation })
+	return ok && v.PkgValidation()&alpm.PkgValidationSignature != 0
+}
