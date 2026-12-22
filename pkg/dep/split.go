@@ -81,3 +81,9 @@ func internMod(b []byte, modLen int, dep string) string {
 		return string(b)
 	}
 }
+
+// DepName returns the package name of a dependency string, dropping any version constraint.
+func DepName(dep string) string {
+	name, _, _ := splitDep(dep)
+	return name
+}

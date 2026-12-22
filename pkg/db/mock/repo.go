@@ -27,6 +27,7 @@ type Package struct {
 	PProvides     DependList
 	PReplaces     DependList
 	PArchitecture string
+	PValidation   alpm.PkgValidation
 }
 
 var _ alpm.Package = (*Package)(nil)
@@ -228,7 +229,7 @@ func (p *Package) Sig() string {
 }
 
 func (p *Package) PkgValidation() alpm.PkgValidation {
-	return alpm.PkgValidationUnknown
+	return p.PValidation
 }
 
 func (p *Package) XData() string {

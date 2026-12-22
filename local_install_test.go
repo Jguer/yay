@@ -111,6 +111,9 @@ func TestIntegrationLocalInstall(t *testing.T) {
 	settings.NoConfirm = true
 	defer func() { settings.NoConfirm = false }()
 	db := &mock.DBExecutor{
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{}
+		},
 		AlpmArchitecturesFn: func() ([]string, error) {
 			return []string{"x86_64"}, nil
 		},
@@ -258,6 +261,9 @@ func TestIntegrationLocalBuildOnly(t *testing.T) {
 	settings.NoConfirm = true
 	defer func() { settings.NoConfirm = false }()
 	db := &mock.DBExecutor{
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{}
+		},
 		AlpmArchitecturesFn: func() ([]string, error) {
 			return []string{"x86_64"}, nil
 		},
@@ -526,6 +532,9 @@ func TestIntegrationLocalInstallNeeded(t *testing.T) {
 	settings.NoConfirm = true
 	defer func() { settings.NoConfirm = false }()
 	db := &mock.DBExecutor{
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{}
+		},
 		AlpmArchitecturesFn: func() ([]string, error) {
 			return []string{"x86_64"}, nil
 		},
@@ -699,6 +708,9 @@ func TestIntegrationLocalInstallGenerateSRCINFO(t *testing.T) {
 	settings.NoConfirm = true
 	defer func() { settings.NoConfirm = false }()
 	db := &mock.DBExecutor{
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{}
+		},
 		AlpmArchitecturesFn: func() ([]string, error) {
 			return []string{"x86_64"}, nil
 		},
@@ -991,6 +1003,9 @@ func TestIntegrationLocalInstallWithDepsProvides(t *testing.T) {
 	settings.NoConfirm = true
 	defer func() { settings.NoConfirm = false }()
 	db := &mock.DBExecutor{
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{}
+		},
 		AlpmArchitecturesFn: func() ([]string, error) {
 			return []string{"x86_64"}, nil
 		},
@@ -1132,6 +1147,9 @@ func TestIntegrationLocalInstallTwoSrcInfosWithDeps(t *testing.T) {
 	settings.NoConfirm = true
 	defer func() { settings.NoConfirm = false }()
 	db := &mock.DBExecutor{
+		InstalledRemotePackagesFn: func() map[string]mock.IPackage {
+			return map[string]mock.IPackage{}
+		},
 		AlpmArchitecturesFn: func() ([]string, error) {
 			return []string{"x86_64"}, nil
 		},

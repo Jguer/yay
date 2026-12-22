@@ -17,6 +17,7 @@ type AURWarnings struct {
 	OutOfDate  []string
 	Missing    []string
 	LocalNewer []string
+	FromRepo   []string
 
 	log *text.Logger
 }
@@ -28,19 +29,26 @@ func NewWarnings(logger *text.Logger) *AURWarnings {
 func (warnings *AURWarnings) AddToWarnings(remote map[string]alpm.Package, aurPkg *aur.Pkg) {
 	name := aurPkg.Name
 	pkg, ok := remote[name]
-	if !ok {
+	if !ok || pkg.ShouldIgnore() {
 		return
 	}
 
-	if aurPkg.Maintainer == "" && !pkg.ShouldIgnore() {
+	if aurPkg.Maintainer == "" {
 		warnings.Orphans = append(warnings.Orphans, name)
 	}
 
-	if aurPkg.OutOfDate != 0 && !pkg.ShouldIgnore() {
+	if aurPkg.OutOfDate != 0 {
 		warnings.OutOfDate = append(warnings.OutOfDate, name)
 	}
 
-	if !pkg.ShouldIgnore() && !isDevelPackage(pkg) && db.VerCmp(pkg.Version(), aurPkg.Version) > 0 {
+	cmp := db.VerCmp(pkg.Version(), aurPkg.Version)
+
+	// Signature-validated means it was installed from a sync repo that has since dropped it.
+	if cmp < 0 && db.InstalledFromRepo(pkg) {
+		warnings.FromRepo = append(warnings.FromRepo, name)
+	}
+
+	if !isDevelPackage(pkg) && cmp > 0 {
 		left, right := GetVersionDiff(pkg.Version(), aurPkg.Version)
 
 		newerMsg := gotext.Get("%s: local (%s) is newer than AUR (%s)",
@@ -81,6 +89,11 @@ func (warnings *AURWarnings) Print() {
 
 	if len(warnings.OutOfDate) > 0 {
 		warnings.log.Warnln(gotext.Get("Flagged Out Of Date AUR Packages:"), formatNames(warnings.OutOfDate))
+	}
+
+	if len(warnings.FromRepo) > 0 {
+		warnings.log.Warnln(gotext.Get("Packages previously installed from a repository, now upgraded from AUR:"),
+			formatNames(warnings.FromRepo))
 	}
 
 	if len(warnings.LocalNewer) > 0 {
