@@ -65,23 +65,46 @@ func TestParsing(t *testing.T) {
 func TestGetCommitDoesNotParseRemoteAsOption(t *testing.T) {
 	t.Parallel()
 
-	var commandErr error
+	var args []string
 	runner := &exe.MockRunner{CaptureFn: func(cmd *exec.Cmd) (string, string, error) {
-		output, err := cmd.Output()
-		commandErr = err
-		return string(output), "", err
+		args = cmd.Args
+		return "", "", nil
 	}}
-	store := NewInfoStore("", &exe.CmdBuilder{
-		GitBin:   "git",
-		GitFlags: []string{"-c", "remote.origin.url=example"},
-		Runner:   runner,
-	}, newTestLogger())
+	store := NewInfoStore("", &exe.CmdBuilder{GitBin: "git", Runner: runner}, newTestLogger())
 
 	url, branch, protocols := parseSource("git+--upload-pack=example://host#branch=--get-url")
 	store.getCommit(context.Background(), url, branch, protocols)
-	if commandErr == nil {
-		t.Fatal("Git interpreted the remote and branch as options")
+	assert.Equal(t, []string{"git", "ls-remote", "--", "--upload-pack=example://host", "refs/heads/--get-url"}, args)
+}
+
+func TestGetCommitIgnoresBranchWithSameEnding(t *testing.T) {
+	t.Parallel()
+
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
 	}
+	commit := func(branch string) string {
+		git("checkout", "-q", "-b", branch)
+		git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", branch)
+		return git("rev-parse", "HEAD")
+	}
+
+	git("init", "-q")
+	commit("bugfix/dev")
+	dev := commit("dev")
+	head := commit("main")
+
+	runner := &exe.MockRunner{CaptureFn: func(cmd *exec.Cmd) (string, string, error) {
+		output, err := cmd.Output()
+		return string(output), "", err
+	}}
+	store := NewInfoStore("", &exe.CmdBuilder{GitBin: "git", Runner: runner}, newTestLogger())
+
+	assert.Equal(t, dev, store.getCommit(context.Background(), repo, "dev", []string{"file"}))
+	assert.Equal(t, head, store.getCommit(context.Background(), repo, "HEAD", []string{"file"}))
 }
 
 func TestNewInfoStore(t *testing.T) {

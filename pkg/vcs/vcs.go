@@ -90,7 +90,13 @@ func (v *InfoStore) getCommit(ctx context.Context, url, branch string, protocols
 		ctxTimeout, cancel := context.WithTimeout(ctx, defaultTimeout)
 		defer cancel()
 
-		cmd := v.CmdBuilder.BuildGitCmd(ctxTimeout, "", "ls-remote", "--", protocol+"://"+url, branch)
+		ref := branch
+		if branch != "HEAD" {
+			// a bare name also matches other branches ending in it: "dev" matches "bugfix/dev"
+			ref = "refs/heads/" + branch
+		}
+
+		cmd := v.CmdBuilder.BuildGitCmd(ctxTimeout, "", "ls-remote", "--", protocol+"://"+url, ref)
 
 		stdout, stderr, err := v.CmdBuilder.Capture(cmd)
 		if err != nil {
