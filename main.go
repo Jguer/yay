@@ -30,7 +30,15 @@ func initGotext() {
 		localePath = envLocalePath
 	}
 
-	if lc := os.Getenv("LANGUAGE"); lc != "" {
+	locale := cmp.Or(os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG"))
+	lc := os.Getenv("LANGUAGE")
+
+	// Like GNU gettext, ignore LANGUAGE when the locale is explicitly C (e.g. LANG=C or C.UTF-8)
+	if name := gotext.SimplifiedLocale(locale); name == "C" || name == "POSIX" {
+		lc = ""
+	}
+
+	if lc != "" {
 		// Split LANGUAGE by ':' and prioritize the first locale
 		// Should fix in gotext to support this
 		locales := strings.Split(lc, ":")
@@ -38,7 +46,7 @@ func initGotext() {
 			gotext.Configure(localePath, locales[0], "yay")
 		}
 	} else {
-		gotext.Configure(localePath, cmp.Or(os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG")), "yay")
+		gotext.Configure(localePath, locale, "yay")
 	}
 }
 
