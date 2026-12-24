@@ -12,9 +12,13 @@ import (
 func TestFormatTime(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "1970-01-01", FormatTime(0))
 	now := time.Unix(0, 0)
 	require.Equal(t, now.Format("2006-01-02"), FormatTime(0))
+
+	// Since FormatTime uses the local timezone, use the epoch seconds for
+	// 2024-06-15 in local time to ensure FormatTime resolves to 2024-06-15.
+	knownDate := time.Date(2024, time.June, 15, 12, 0, 0, 0, time.Local)
+	require.Equal(t, "2024-06-15", FormatTime(int(knownDate.Unix())))
 }
 
 func TestFormatTimeQuery(t *testing.T) {
