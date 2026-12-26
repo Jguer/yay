@@ -1,6 +1,7 @@
 package vcs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -311,18 +312,18 @@ func (v *InfoStore) RemovePackages(pkgs []string) {
 
 // LoadStore reads a json file and populates a InfoStore structure.
 func (v *InfoStore) Load() error {
-	vfile, err := os.Open(v.FilePath)
-	if !os.IsNotExist(err) && err != nil {
+	data, err := os.ReadFile(v.FilePath)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
 		return fmt.Errorf("failed to open vcs file '%s': %w", v.FilePath, err)
 	}
 
-	defer vfile.Close()
-
-	if !os.IsNotExist(err) {
-		decoder := json.NewDecoder(vfile)
-		if err = decoder.Decode(&v.OriginsByPackage); err != nil {
-			return fmt.Errorf("failed to read vcs '%s': %w", v.FilePath, err)
-		}
+	// A damaged file can be rebuilt, so start empty instead of stopping yay.
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&v.OriginsByPackage); err != nil {
+		v.logger.Errorln(fmt.Errorf("failed to read vcs '%s': %w", v.FilePath, err))
+		v.logger.Errorln(gotext.Get("run 'yay -Y --gendb' to rebuild it; if 'yay --version' still shows this, delete the file"))
+		v.OriginsByPackage = map[string]OriginInfoByURL{}
 	}
 
 	return nil

@@ -3,12 +3,14 @@
 package vcs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -517,6 +519,33 @@ func TestInfoStore_Count(t *testing.T) {
 	v.OriginsByPackage["a"] = OriginInfoByURL{}
 	v.OriginsByPackage["b"] = OriginInfoByURL{}
 	assert.Equal(t, 2, v.Count())
+}
+
+func TestInfoStore_LoadDamagedFile(t *testing.T) {
+	t.Parallel()
+
+	for name, content := range map[string]string{"empty": "", "cut short": `{"a": {"example.com/a.git"`, "wrong shape": `{"b": 5}`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			filePath := filepath.Join(t.TempDir(), "vcs.json")
+			require.NoError(t, os.WriteFile(filePath, []byte(content), 0o600))
+
+			var stdout, stderr bytes.Buffer
+			v := NewInfoStore(filePath, nil, text.NewLogger(&stdout, &stderr, strings.NewReader(""), false, "test"))
+			require.NoError(t, v.Load())
+			assert.Empty(t, stdout.String(), "scripts read stdout")
+			assert.Contains(t, stderr.String(), "--gendb")
+			assert.Empty(t, v.OriginsByPackage)
+
+			v.OriginsByPackage["a"] = OriginInfoByURL{}
+			require.NoError(t, v.Save())
+
+			saved := NewInfoStore(filePath, nil, v.logger)
+			require.NoError(t, saved.Load())
+			assert.Equal(t, v.OriginsByPackage, saved.OriginsByPackage)
+		})
+	}
 }
 
 func TestInfoStore_CleanOrphans(t *testing.T) {
