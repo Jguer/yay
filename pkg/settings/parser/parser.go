@@ -414,6 +414,7 @@ func isArg(arg string) bool {
 	case "gpg":
 	case "sudo":
 	case "sudoflags":
+	case "parallelbuilds":
 	case "requestsplitn":
 	case "sudoloop":
 	case "provides":
@@ -524,6 +525,7 @@ func hasParam(arg string) bool {
 	case "gpg":
 	case "sudo":
 	case "sudoflags":
+	case "parallelbuilds":
 	case "requestsplitn":
 	case "answerclean":
 	case "answerdiff":

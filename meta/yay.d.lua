@@ -43,6 +43,7 @@
 ---@field answer_clean yay.menuAnswer yay v13.0.1+ Pre-select clean menu answer (also accepts menu syntax: ranges, ^n).
 ---@field answer_diff yay.menuAnswer yay v13.0.1+ Pre-select diff menu answer (also accepts menu syntax: ranges, ^n).
 ---@field answer_edit yay.menuAnswer yay v13.0.1+ Pre-select edit menu answer (also accepts menu syntax: ranges, ^n).
+---@field parallel_builds integer Maximum simultaneous package builds per dependency layer (default 1).
 ---@field request_split_n integer Max packages per AUR RPC request (use values > 0).
 ---@field completion_refresh_time integer Completion cache refresh days: -1 (never), 0 (always), >0 (every N days).
 ---@field max_concurrent_downloads integer Parallel PKGBUILD source downloads; 0 uses CPU count.

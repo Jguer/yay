@@ -49,6 +49,7 @@ type Configuration struct {
 	SudoBin                string `json:"sudobin" lua:"sudo_bin"`
 	SudoFlags              string `json:"sudoflags" lua:"sudo_flags"`
 	Version                string `json:"version" lua:"-"`
+	ParallelBuilds         int    `json:"parallelbuilds" lua:"parallel_builds"`
 	RequestSplitN          int    `json:"requestsplitn" lua:"request_split_n"`
 	CompletionInterval     int    `json:"completionrefreshtime" lua:"completion_refresh_time"`
 	MaxConcurrentDownloads int    `json:"maxconcurrentdownloads" lua:"max_concurrent_downloads"`
@@ -220,6 +221,7 @@ func DefaultConfig(version string) *Configuration {
 		GpgBin:                 "gpg",
 		SudoBin:                "sudo",
 		SudoFlags:              "",
+		ParallelBuilds:         1,
 		RequestSplitN:          150,
 		ReDownload:             "no",
 		ReBuild:                "no",

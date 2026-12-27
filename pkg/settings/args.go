@@ -1,8 +1,11 @@
 package settings
 
 import (
+	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/leonelquinteros/gotext"
 
 	"github.com/Jguer/yay/v13/pkg/settings/parser"
 )
@@ -12,12 +15,19 @@ func (c *Configuration) ParseCommandLine(a *parser.Arguments) error {
 		return err
 	}
 
-	c.extractYayOptions(a)
-
-	return nil
+	return c.extractYayOptions(a)
 }
 
-func (c *Configuration) extractYayOptions(a *parser.Arguments) {
+func (c *Configuration) extractYayOptions(a *parser.Arguments) error {
+	if value, _, ok := a.GetArg("parallelbuilds"); ok {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 {
+			return errors.New(gotext.Get("--parallelbuilds requires a positive integer"))
+		}
+		c.ParallelBuilds = n
+		a.DelArg("parallelbuilds")
+	}
+
 	for option, value := range a.Options {
 		if c.handleOption(option, value.First()) {
 			a.DelArg(option)
@@ -29,7 +39,7 @@ func (c *Configuration) extractYayOptions(a *parser.Arguments) {
 	// if AurRPCURL is set, use that for /rpc calls
 	if c.AURRPCURL == "" {
 		c.AURRPCURL = c.AURURL + "/rpc?"
-		return
+		return nil
 	}
 
 	if !strings.HasSuffix(c.AURRPCURL, "?") {
@@ -39,6 +49,7 @@ func (c *Configuration) extractYayOptions(a *parser.Arguments) {
 			c.AURRPCURL = strings.TrimRight(c.AURRPCURL, "/") + "/rpc?"
 		}
 	}
+	return nil
 }
 
 func (c *Configuration) handleOption(option, value string) bool {

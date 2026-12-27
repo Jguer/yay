@@ -173,6 +173,7 @@ func usage(logger *text.Logger) {
 		{"--makepkgconf <file>", gotext.Get("makepkg.conf file to use")},
 		{"--nomakepkgconf", gotext.Get("Use the default makepkg.conf")},
 		{},
+		{"--parallelbuilds <n>", gotext.Get("Maximum number of package bases to build at once")},
 		{"--requestsplitn <n>", gotext.Get("Max amount of packages to query per AUR request")},
 		{"--completioninterval <n>", gotext.Get("Time in days to refresh completion cache")},
 		{"--sortby <field>", gotext.Get("Sort AUR results by a specific field during search")},

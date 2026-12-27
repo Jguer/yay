@@ -7,8 +7,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1784,6 +1788,63 @@ func TestInstaller_InstallAsExplicit(t *testing.T) {
 				capture = strings.ReplaceAll(capture, pacmanBin, "pacman")
 				assert.Subset(td, strings.Split(capture, " "), strings.Split(tc.wantCapture[i], " "), capture)
 			}
+		})
+	}
+}
+
+func TestInstallerParallelLayers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		limit    int
+		retry    bool
+		duration time.Duration
+	}{
+		{"default", 0, false, 3 * time.Second},
+		{"parallel", 2, false, 2 * time.Second},
+		{"merged layer retries serially", 2, true, 4 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, base := range []string{"a", "b", "app"} {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, base+"-1-1-any.pkg.tar.zst"), nil, 0o600))
+			}
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				runner := &exe.MockRunner{
+					CaptureFn: func(cmd *exec.Cmd) (string, string, error) {
+						return filepath.Join(dir, cmd.Dir+"-1-1-any.pkg.tar.zst"), "", nil
+					},
+					ShowFn: func(cmd *exec.Cmd) error {
+						if !slices.Contains(cmd.Args, "--holdver") {
+							return nil
+						}
+						if !tc.retry && cmd.Dir == "app" && time.Since(start) < time.Second {
+							t.Error("dependent started before dependencies completed")
+						}
+						time.Sleep(time.Second)
+						if tc.retry && cmd.Dir == "a" && time.Since(start) == time.Second {
+							return errors.New("retry this layer")
+						}
+						return nil
+					},
+				}
+				builder := &exe.MockBuilder{Runner: runner, BuildMakepkgCmdFn: func(_ context.Context, dir string, args ...string) *exec.Cmd {
+					return &exec.Cmd{Dir: dir, Args: args}
+				}}
+				installer := NewInstaller(nil, builder, nil, parser.ModeAny, parser.RebuildModeAll, false, newTestLogger())
+				installer.SetInstallBuiltPackages(false)
+				if tc.limit > 0 {
+					installer.SetParallelBuilds(tc.limit)
+				}
+				layers := []map[string]*dep.InstallInfo{
+					{"app": {Source: dep.AUR, Reason: dep.Explicit, AURBase: "app"}},
+					{"a": {Source: dep.AUR, Reason: dep.Dep, AURBase: "a"}, "b": {Source: dep.AUR, Reason: dep.Dep, AURBase: "b"}},
+				}
+				dirs := map[string]string{"app": "app", "a": "a", "b": "b"}
+				require.NoError(t, installer.Install(t.Context(), parser.MakeArguments(), layers, dirs, nil, false))
+				require.Equal(t, tc.duration, time.Since(start))
+			})
 		})
 	}
 }

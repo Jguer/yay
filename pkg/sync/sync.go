@@ -60,6 +60,7 @@ func (o *OperationService) Run(ctx context.Context, run *runtime.Runtime,
 		shouldInstall = false
 	}
 	installer.SetInstallBuiltPackages(shouldInstall)
+	installer.SetParallelBuilds(o.cfg.ParallelBuilds)
 
 	pkgBuildDirs, errInstall := preparer.Run(ctx, run, targets)
 	if errInstall != nil {

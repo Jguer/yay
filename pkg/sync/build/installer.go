@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"sync"
 
 	"github.com/Jguer/yay/v13/pkg/db"
 	"github.com/Jguer/yay/v13/pkg/dep"
@@ -24,6 +25,8 @@ type (
 	PostInstallHookFunc func(ctx context.Context) error
 	Installer           struct {
 		dbExecutor           db.Executor
+		dbMu                 sync.Mutex
+		parallelBuilds       int
 		postInstallHooks     []PostInstallHookFunc
 		failedAndIgnored     map[string]error
 		exeCmd               exe.ICmdBuilder
@@ -56,6 +59,10 @@ func NewInstaller(dbExecutor db.Executor,
 		log:                   logger,
 		manualConfirmRequired: true,
 	}
+}
+
+func (installer *Installer) SetParallelBuilds(limit int) {
+	installer.parallelBuilds = max(1, limit)
 }
 
 func (installer *Installer) SetInstallBuiltPackages(install bool) {
@@ -110,9 +117,14 @@ func (installer *Installer) Install(ctx context.Context,
 
 	// Reorganize targets into layers of dependencies
 	var errs []error
+	limit := installer.parallelBuilds
 	for i, v := range slices.Backward(targets) {
 		lastLayer := i == 0
-		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, lastLayer, excluded)
+		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, lastLayer, excluded, limit)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		limit = installer.parallelBuilds
 		if errI == nil && lastLayer {
 			// success after rollups
 			return nil
@@ -124,7 +136,8 @@ func (installer *Installer) Install(ctx context.Context,
 				break
 			}
 
-			// rollup
+			// A merged layer may contain dependent bases. Retry it serially.
+			limit = 1
 			installer.log.Warnln(gotext.Get("Failed to install layer, rolling up to next layer."), "error:", errI)
 			targets[i-1] = mergeLayers(targets[i-1], v)
 		}
@@ -148,7 +161,7 @@ func (installer *Installer) handleLayer(ctx context.Context,
 	layer map[string]*dep.InstallInfo,
 	pkgBuildDirs map[string]string,
 	lastLayer bool,
-	excluded []string,
+	excluded []string, limit int,
 ) error {
 	// Install layer
 	nameToBaseMap := make(map[string]string, len(layer))
@@ -221,7 +234,7 @@ func (installer *Installer) handleLayer(ctx context.Context,
 	}
 
 	errAur := installer.installAURPackages(ctx, cmdArgs, aurDeps, aurExp,
-		aurOrigTargetBases, nameToBaseMap, pkgBuildDirs, true, lastLayer,
+		aurOrigTargetBases, nameToBaseMap, pkgBuildDirs, limit, lastLayer,
 		installer.appendNoConfirm())
 
 	return errAur
@@ -231,7 +244,7 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 	cmdArgs *parser.Arguments,
 	aurDepNames, aurExpNames, aurOrigTargetBases mapset.Set[string],
 	nameToBase, pkgBuildDirsByBase map[string]string,
-	installIncompatible bool,
+	limit int,
 	lastLayer bool,
 	noConfirm bool,
 ) error {
@@ -240,35 +253,49 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 		return nil
 	}
 
-	builtPkgDests := make(map[string]map[string]string)
+	needed := cmdArgs.ExistsArg("needed")
+	build := func(base string) (map[string]string, error) {
+		installer.log.Debugln("building pkgbase", base)
+		return installer.buildPkg(ctx, pkgBuildDirsByBase[base], base, true, needed, aurOrigTargetBases.Contains(base))
+	}
+
+	results := make(map[string]*buildResult)
+	if limit > 1 {
+		bases := make([]string, 0, len(all))
+		for _, name := range all {
+			bases = append(bases, nameToBase[name])
+		}
+		var err error
+		results, err = buildParallel(ctx, bases, limit, lastLayer, build)
+		if err != nil {
+			return err
+		}
+	}
+
 	deps := make([]string, 0, aurDepNames.Cardinality())
 	exps := make([]string, 0, aurExpNames.Cardinality())
 	pkgArchives := make([]string, 0, len(all))
 
 	for _, name := range all {
 		base := nameToBase[name]
-		dir := pkgBuildDirsByBase[base]
-
-		pkgdests, ok := builtPkgDests[base]
-		if ok {
-			installer.log.Debugln("skipping built pkgbase", base, "package", name)
-		} else {
-			var errMake error
-			installer.log.Debugln("building pkgbase", base, "package", name)
-			pkgdests, errMake = installer.buildPkg(ctx, dir, base,
-				installIncompatible, cmdArgs.ExistsArg("needed"), aurOrigTargetBases.Contains(base))
-			builtPkgDests[base] = pkgdests
-			if errMake != nil {
-				if !lastLayer {
-					return fmt.Errorf("%s - %w", gotext.Get("error making: %s", base), errMake)
-				}
-
-				installer.failedAndIgnored[name] = errMake
-				installer.log.Errorln(gotext.Get("error making: %s", base), "-", errMake)
-				continue
+		result := results[base]
+		if result == nil {
+			result = &buildResult{}
+			result.dests, result.err = build(base)
+			results[base] = result
+		}
+		if result.err != nil {
+			if !lastLayer {
+				return fmt.Errorf("%s - %w", gotext.Get("error making: %s", base), result.err)
 			}
+			// Report a failed split package base only once.
+			results[base] = &buildResult{}
+			installer.failedAndIgnored[name] = result.err
+			installer.log.Errorln(gotext.Get("error making: %s", base), "-", result.err)
+			continue
 		}
 
+		pkgdests := result.dests
 		if len(pkgdests) == 0 {
 			installer.log.Warnln(gotext.Get("nothing to install for %s", text.Cyan(base)))
 			continue
@@ -367,6 +394,9 @@ func (installer *Installer) buildPkg(ctx context.Context,
 }
 
 func (installer *Installer) pkgsAreAlreadyInstalled(pkgdests map[string]string, pkgVersion string) bool {
+	// libalpm uses a shared database handle.
+	installer.dbMu.Lock()
+	defer installer.dbMu.Unlock()
 	for pkgName := range pkgdests {
 		if !installer.dbExecutor.IsCorrectVersionInstalled(pkgName, pkgVersion) {
 			return false

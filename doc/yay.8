@@ -234,6 +234,13 @@ config file will be used.
 Reset the makepkg config file back to its default.
 
 .TP
+.B \-\-parallelbuilds <number>
+Build up to this many independent package bases in the same dependency layer
+at once (default: 1). Split packages share one build. Installation waits for
+the layer to finish. Output from concurrent builds can interleave. Each build
+uses its own makepkg job settings, so account for CPU and memory usage.
+
+.TP
 .B \-\-requestsplitn <number>
 The maximum amount of packages to request per AUR query. The higher the
 number the faster AUR requests will be. Requesting too many packages in one
