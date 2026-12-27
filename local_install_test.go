@@ -71,8 +71,6 @@ func TestIntegrationLocalInstall(t *testing.T) {
 
 	wantCapture := []string{
 		"makepkg --packagelist",
-		"git -C testdata/jfin git reset --hard HEAD",
-		"git -C testdata/jfin git merge --no-edit --ff",
 		"makepkg --packagelist",
 	}
 
@@ -219,8 +217,6 @@ func TestIntegrationLocalBuildOnly(t *testing.T) {
 
 	wantCapture := []string{
 		"makepkg --packagelist",
-		"git -C testdata/jfin git reset --hard HEAD",
-		"git -C testdata/jfin git merge --no-edit --ff",
 		"makepkg --packagelist",
 	}
 
@@ -485,8 +481,6 @@ func TestIntegrationLocalInstallNeeded(t *testing.T) {
 
 	wantCapture := []string{
 		"makepkg --packagelist",
-		"git -C testdata/jfin git reset --hard HEAD",
-		"git -C testdata/jfin git merge --no-edit --ff",
 		"makepkg --packagelist",
 	}
 
@@ -656,8 +650,6 @@ func TestIntegrationLocalInstallGenerateSRCINFO(t *testing.T) {
 	wantCapture := []string{
 		"makepkg --printsrcinfo",
 		"makepkg --packagelist",
-		"git -C testdata/jfin git reset --hard HEAD",
-		"git -C testdata/jfin git merge --no-edit --ff",
 		"makepkg --packagelist",
 	}
 
@@ -950,8 +942,6 @@ func TestIntegrationLocalInstallWithDepsProvides(t *testing.T) {
 	}
 
 	wantCapture := []string{
-		"git -C testdata/cephbin git reset --hard HEAD",
-		"git -C testdata/cephbin git merge --no-edit --ff",
 		"makepkg --packagelist",
 		"makepkg --packagelist",
 	}
@@ -1079,10 +1069,6 @@ func TestIntegrationLocalInstallTwoSrcInfosWithDeps(t *testing.T) {
 	}
 
 	wantCapture := []string{
-		"git -C testdata/gourou git reset --hard HEAD",
-		"git -C testdata/gourou git merge --no-edit --ff",
-		"git -C testdata/libzip-git git reset --hard HEAD",
-		"git -C testdata/libzip-git git merge --no-edit --ff",
 		"makepkg --packagelist",
 		"makepkg --packagelist",
 	}
@@ -1091,9 +1077,9 @@ func TestIntegrationLocalInstallTwoSrcInfosWithDeps(t *testing.T) {
 	captureOverride := func(cmd *exec.Cmd) (stdout string, stderr string, err error) {
 		captureCounter++
 		switch captureCounter {
-		case 5:
+		case 1:
 			return pkgsTars[0] + "\n", "", nil
-		case 6:
+		case 2:
 			return pkgsTars[1] + "\n", "", nil
 		default:
 			return "", "", nil
