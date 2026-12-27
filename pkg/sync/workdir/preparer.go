@@ -109,7 +109,7 @@ func (preper *Preparer) ShouldCleanAURDirs(run *runtime.Runtime, pkgBuildDirs ma
 		return nil
 	}
 
-	cleanDirs := dropRepoManagedDirs(pkgBuildDirs, targets)
+	cleanDirs := dropLocalDirs(pkgBuildDirs, targets)
 	if len(cleanDirs) == 0 {
 		return nil
 	}
@@ -231,7 +231,7 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 	}
 
 	if err := mergePkgbuilds(ctx, preper.cmdBuilder,
-		dropRepoManagedDirs(pkgBuildDirsByBase, targets)); err != nil {
+		dropLocalDirs(pkgBuildDirsByBase, targets)); err != nil {
 		return nil, err
 	}
 

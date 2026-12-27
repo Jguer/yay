@@ -67,6 +67,25 @@ func dropRepoManagedDirs(pkgbuildDirsByBase map[string]string,
 	return filtered
 }
 
+// dropLocalDirs keeps only the AUR clones in BuildDir. PKGBUILD repos and
+// directories passed to -B hold the user's own work, so yay must not reset,
+// merge or clean them.
+func dropLocalDirs(pkgbuildDirsByBase map[string]string,
+	targets []map[string]*dep.InstallInfo,
+) map[string]string {
+	filtered := dropRepoManagedDirs(pkgbuildDirsByBase, targets)
+
+	for _, layer := range targets {
+		for _, info := range layer {
+			if info.Source == dep.SrcInfo {
+				delete(filtered, info.AURBase)
+			}
+		}
+	}
+
+	return filtered
+}
+
 func runAURPreInstallLuaHooks(run *runtime.Runtime, pkgbuildDirsByBase map[string]string,
 	installed mapset.Set[string], targets []map[string]*dep.InstallInfo,
 ) error {
