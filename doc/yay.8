@@ -254,6 +254,8 @@ package name, including split and debug packages. Build overlapping packages
 separately with distinct output directories. After source preparation, yay
 checks the actual package list against the reserved names before packaging.
 It also reruns makepkg \-\-printsrcinfo to catch a changed package base.
+To protect shared VCS checkouts in SRCDEST, only one VCS recipe at a time
+runs the makepkg \-\-nobuild preparation step. Builds can still overlap.
 
 .TP
 .B \-\-requestsplitn <number>

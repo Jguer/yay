@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,8 +22,31 @@ type buildResult struct {
 
 // All workers read the same output assignments, frozen before --nobuild.
 type layerPlan struct {
-	limit  int
-	owners map[string]string
+	limit          int
+	owners         map[string]string
+	vcsPreparation map[string]chan struct{}
+}
+
+// makepkg may update a shared VCS checkout in SRCDEST and then copy it
+// into srcdir. Keep that pair of operations together across VCS recipes.
+// Compilation and packaging can still run concurrently.
+func usesVCS(sources []gosrc.ArchString) bool {
+	for _, source := range sources {
+		url := source.Value
+		if _, value, ok := strings.Cut(url, "::"); ok {
+			url = value
+		}
+		scheme, _, ok := strings.Cut(url, ":")
+		if !ok {
+			continue
+		}
+		protocol, _, _ := strings.Cut(scheme, "+")
+		switch protocol {
+		case "bzr", "fossil", "git", "hg", "svn":
+			return true
+		}
+	}
+	return false
 }
 
 var errPlanChanged = errors.New(gotext.Get("package outputs changed during preparation"))
@@ -105,9 +129,14 @@ func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]
 	// With a shared PKGDEST, even unrequested split packages and
 	// automatically generated debug packages can overwrite each other.
 	plan.owners = make(map[string]string)
+	plan.vcsPreparation = make(map[string]chan struct{})
+	vcsLock := make(chan struct{}, 1)
 	for base, result := range checks {
 		if result.err != nil {
 			continue
+		}
+		if usesVCS(result.info.Source) {
+			plan.vcsPreparation[base] = vcsLock
 		}
 		names := []string{base + "-debug"}
 		for i := range result.info.Packages {

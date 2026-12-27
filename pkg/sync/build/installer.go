@@ -358,9 +358,19 @@ func (installer *Installer) buildPkg(ctx context.Context,
 		args = append(args, "--ignorearch")
 	}
 
-	// pkgver bump
-	if err := installer.exeCmd.Show(
-		installer.exeCmd.BuildMakepkgCmd(ctx, dir, args...)); err != nil {
+	// Source extraction and pkgver bump.
+	prepare := func() error {
+		if lock := plan.vcsPreparation[base]; lock != nil {
+			select {
+			case lock <- struct{}{}:
+				defer func() { <-lock }()
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return installer.exeCmd.Show(installer.exeCmd.BuildMakepkgCmd(ctx, dir, args...))
+	}
+	if err := prepare(); err != nil {
 		return nil, err
 	}
 
