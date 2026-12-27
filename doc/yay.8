@@ -236,16 +236,20 @@ Reset the makepkg config file back to its default.
 .TP
 .B \-\-parallelbuilds <number>
 Build up to this many independent package bases in the same dependency layer
-at once (default: 1). Split packages share one build. Installation waits for
-the layer to finish. Output from concurrent builds can interleave. Each build
-uses its own makepkg job settings, so account for CPU and memory usage.
+at once (default: 1). Split packages in that layer share one build.
+Installation waits for the layer to finish. Output from concurrent builds can
+interleave. Each build uses its own makepkg job settings, so account for CPU
+and memory usage.
 .PP
 With a limit above 1, makepkg receives no standard input. Use a limit of 1
 for interactive builds. Options that let makepkg install packages, change
 dependencies or change its working directory (\-i, \-s, \-r, \-D and their
 long forms) are incompatible with parallel builds. Before building multiple
-bases, yay checks each PKGBUILD with makepkg \-\-printsrcinfo. A pkgbase
-mismatch stops the operation to prevent collisions in a shared BUILDDIR.
+bases in a layer, yay checks each PKGBUILD with makepkg \-\-printsrcinfo.
+To prevent collisions in shared BUILDDIR and PKGDEST directories, yay
+stops if a pkgbase differs from the plan or two bases may produce the same
+package name, including split and debug packages. Build overlapping packages
+separately with distinct output directories.
 
 .TP
 .B \-\-requestsplitn <number>

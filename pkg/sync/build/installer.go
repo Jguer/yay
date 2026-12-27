@@ -115,17 +115,18 @@ func (installer *Installer) Install(ctx context.Context,
 	}
 	installer.log.Debugln("origTargets:", installer.origTargets)
 
-	if installer.parallelBuilds > 1 && len(pkgBuildDirs) > 1 {
-		if err := installer.verifyBuildBases(ctx, pkgBuildDirs); err != nil {
-			return err
-		}
-	}
-
 	// Reorganize targets into layers of dependencies
 	var errs []error
 	limit := installer.parallelBuilds
 	for i, v := range slices.Backward(targets) {
 		lastLayer := i == 0
+		if limit > 1 && len(v) > 1 {
+			var err error
+			v, err = installer.verifiedLayer(ctx, v, pkgBuildDirs, lastLayer)
+			if err != nil {
+				return err
+			}
+		}
 		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, lastLayer, excluded, limit)
 		if ctx.Err() != nil {
 			return ctx.Err()

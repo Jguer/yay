@@ -32,15 +32,19 @@ func TestParallelBuildsCLI(t *testing.T) {
 		op        string
 		limit     string
 		flags     string
-		stale     bool
+		extra     string
 		wantError string
 	}{
-		{"invalid limit", "-B", "2,invalid", "", false, "single positive integer"},
-		{"serial input", "-B", "1", "", false, ""},
-		{"parallel EOF", "-B", "2", "--nocheck", false, ""},
-		{"transaction flags", "-B", "2", "-si", false, "--parallelbuilds 1"},
-		{"sync transaction flags", "-S", "2", "--install", false, "--parallelbuilds 1"},
-		{"stale metadata", "-B", "2", "", true, ".SRCINFO"},
+		{"invalid limit", "-B", "2,invalid", "", "", "single positive integer"},
+		{"serial input", "-B", "1", "", "", ""},
+		{"parallel EOF", "-B", "2", "--nocheck", "", ""},
+		{"transaction flags", "-B", "2", "-si", "", "--parallelbuilds 1"},
+		{"sync transaction flags", "-S", "2", "--install", "", "--parallelbuilds 1"},
+		{"save incompatible flags", "-B", "2", "-sir", "save", "--parallelbuilds 1"},
+		{"failed metadata command", "-B", "2", "", "fail", "broken recipe"},
+		{"stale metadata", "-B", "2", "", "stale", ".SRCINFO"},
+		{"shared split output", "-B", "2", "", "shared", "may both produce shared"},
+		{"shared debug output", "-B", "2", "", "debug", "may both produce fixture-a-debug"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -54,7 +58,18 @@ func TestParallelBuildsCLI(t *testing.T) {
 			for _, base := range []string{"fixture-a", "fixture-b"} {
 				info := fmt.Sprintf("pkgbase = %s\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = any\npkgname = %s\n", base, base)
 				write(base+"/.SRCINFO", info, 0o600)
-				if tc.stale {
+				switch tc.extra {
+				case "fail":
+					if base == "fixture-b" {
+						write(base+"/fail", "", 0o600)
+					}
+				case "shared":
+					info += "pkgname = shared\n"
+				case "debug":
+					if base == "fixture-b" {
+						info += "pkgname = fixture-a-debug\n"
+					}
+				case "stale":
 					info = strings.Replace(info, "pkgbase = fixture-b", "pkgbase = fixture-a", 1)
 				}
 				write(base+"/PKGBUILD", info, 0o600)
@@ -67,6 +82,9 @@ func TestParallelBuildsCLI(t *testing.T) {
 			args := []string{"-test.run=^TestParallelBuildsCLI$", "--", tc.op, "--parallelbuilds", tc.limit,
 				"--noconfirm", "--aururl", "http://127.0.0.1:1", "--git", "/usr/bin/true",
 				"--pacman", "/usr/bin/false", "--makepkg", filepath.Join(dir, "makepkg")}
+			if tc.extra == "save" {
+				args = append(args, "--save")
+			}
 			if tc.flags != "" {
 				args = append(args, "--mflags="+tc.flags)
 			}
@@ -78,11 +96,19 @@ func TestParallelBuildsCLI(t *testing.T) {
 			output, err := cmd.CombinedOutput()
 			if tc.wantError != "" {
 				require.Error(t, err)
+				if tc.extra == "save" {
+					require.NoFileExists(t, filepath.Join(dir, "yay", "config.json"))
+				}
 				require.Contains(t, string(output), tc.wantError)
 				if tc.flags != "" {
 					require.NoFileExists(t, filepath.Join(dir, "started"))
 				}
-				require.NoFileExists(t, filepath.Join(dir, "building"))
+				if tc.extra == "fail" {
+					require.FileExists(t, filepath.Join(dir, "fixture-a", "fixture-a-1-1-any.pkg.tar.zst"))
+					require.NoFileExists(t, filepath.Join(dir, "fixture-b", "fixture-b-1-1-any.pkg.tar.zst"))
+				} else {
+					require.NoFileExists(t, filepath.Join(dir, "building"))
+				}
 				return
 			}
 			require.NoError(t, err, "%s", output)
@@ -106,7 +132,9 @@ set -eu
 touch ../started
 archive="$PWD/${PWD##*/}-1-1-any.pkg.tar.zst"
 case " $* " in
- *" --printsrcinfo "*) cat PKGBUILD; exit 0 ;;
+ *" --printsrcinfo "*)
+    if [ -e fail ]; then echo "broken recipe" >&2; exit 1; fi
+    cat PKGBUILD; exit 0 ;;
  *" --packagelist "*) echo "$archive"; exit 0 ;;
  *" --nobuild "*) touch ../building ;;
  *" --holdver "*) touch "$archive" ;;

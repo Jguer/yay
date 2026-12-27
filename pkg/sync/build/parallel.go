@@ -2,8 +2,13 @@ package build
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"sync"
+	"time"
+
+	"github.com/Jguer/yay/v13/pkg/dep"
 
 	gosrc "github.com/Morganamilo/go-srcinfo"
 	"github.com/leonelquinteros/gotext"
@@ -14,26 +19,81 @@ type buildResult struct {
 	err   error
 }
 
-// After edits and hooks, check every recipe against the base used to plan
-// the build. With a shared BUILDDIR, makepkg derives its workspace from
-// pkgbase, not the checkout path. Finish all checks before starting any build.
-func (installer *Installer) verifyBuildBases(ctx context.Context, dirs map[string]string) error {
-	return runParallel(ctx, dirs, installer.parallelBuilds, func(base, dir string) error {
+// Recheck recipes after edits, hooks and previous layers. With a shared
+// BUILDDIR, makepkg derives its workspace from pkgbase, not the checkout path.
+func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]*dep.InstallInfo,
+	buildDirs map[string]string, lastLayer bool,
+) (map[string]*dep.InstallInfo, error) {
+	type check struct {
+		info *gosrc.Srcinfo
+		err  error
+	}
+	checks := make(map[string]*check)
+	for _, info := range layer {
+		if info.Source.IsBuiltFromSource() {
+			checks[info.AURBase] = &check{}
+		}
+	}
+	if len(checks) < 2 {
+		return layer, nil
+	}
+
+	err := runParallel(ctx, checks, installer.parallelBuilds, func(base string, result *check) error {
+		dir := buildDirs[base]
 		cmd := installer.exeCmd.BuildMakepkgCmd(ctx, dir, "--printsrcinfo")
+		// A subprocess may keep makepkg's output pipes open after cancellation.
+		cmd.WaitDelay = time.Second
 		out, stderr, err := installer.exeCmd.Capture(cmd)
 		if err != nil {
-			return fmt.Errorf("%s: %w: %s", dir, err, stderr)
+			result.err = fmt.Errorf("%s: %w: %s", dir, err, stderr)
+		} else {
+			result.info, result.err = gosrc.Parse(out)
 		}
-		current, err := gosrc.Parse(out)
-		if err != nil {
-			return fmt.Errorf("%s: %w", dir, err)
+		if result.err != nil {
+			if lastLayer {
+				return nil // Other independent bases can still build.
+			}
+			return fmt.Errorf("%s: %w", base, result.err)
 		}
-		if current.Pkgbase != base {
+		if result.info.Pkgbase != base {
 			return fmt.Errorf("%s: %s", dir,
-				gotext.Get("expected pkgbase %s, found %s. Regenerate .SRCINFO before building in parallel", base, current.Pkgbase))
+				gotext.Get("expected pkgbase %s, found %s. Regenerate .SRCINFO before building in parallel", base, result.info.Pkgbase))
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	// With a shared PKGDEST, even unrequested split packages and
+	// automatically generated debug packages can overwrite each other.
+	owners := make(map[string]string)
+	for base, result := range checks {
+		if result.err != nil {
+			continue
+		}
+		names := []string{base + "-debug"}
+		for i := range result.info.Packages {
+			names = append(names, result.info.Packages[i].Pkgname)
+		}
+		for _, name := range names {
+			if owner, ok := owners[name]; ok && owner != base {
+				return nil, errors.New(gotext.Get(
+					"package bases %s and %s may both produce %s, build them separately with distinct output directories",
+					owner, base, name))
+			}
+			owners[name] = base
+		}
+	}
+
+	verified := maps.Clone(layer)
+	for name, info := range layer {
+		if result := checks[info.AURBase]; info.Source.IsBuiltFromSource() && result.err != nil {
+			installer.failedAndIgnored[name] = result.err
+			delete(verified, name)
+		}
+	}
+	return verified, nil
 }
 
 // Each package base owns one result, even if several split packages need it.

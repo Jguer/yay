@@ -34,6 +34,13 @@ func (c *Configuration) extractYayOptions(a *parser.Arguments) error {
 		}
 	}
 
+	// --save writes the configuration before dispatching the operation.
+	if c.SaveConfig {
+		if err := c.ValidateBuildFlags(); err != nil {
+			return err
+		}
+	}
+
 	c.AURURL = strings.TrimRight(c.AURURL, "/")
 
 	// if AurRPCURL is set, use that for /rpc calls
