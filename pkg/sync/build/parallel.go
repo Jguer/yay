@@ -19,10 +19,52 @@ type buildResult struct {
 	err   error
 }
 
+// All workers read the same output assignments, frozen before --nobuild.
+type layerPlan struct {
+	limit    int
+	owners   map[string]string
+	versions map[string]string
+}
+
+var errPlanChanged = errors.New(gotext.Get("package outputs changed during preparation"))
+
+func (installer *Installer) readBuildInfo(ctx context.Context, dir string) (*gosrc.Srcinfo, error) {
+	cmd := installer.exeCmd.BuildMakepkgCmd(ctx, dir, "--printsrcinfo")
+	// A subprocess may keep makepkg's output pipes open after cancellation.
+	cmd.WaitDelay = time.Second
+	out, stderr, err := installer.exeCmd.Capture(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w: %s", dir, err, stderr)
+	}
+	return gosrc.Parse(out)
+}
+
+// pkgver() can rewrite a recipe during --nobuild. Never let a worker write
+// an archive outside its original assignments, even if the name was unused.
+func (installer *Installer) checkOutputs(ctx context.Context, plan layerPlan,
+	dir, base, version string, dests map[string]string,
+) error {
+	for name := range dests {
+		if plan.owners[name] != base {
+			return fmt.Errorf("%w: %s (%s)", errPlanChanged, name, dir)
+		}
+	}
+	if plan.versions[base] != version {
+		current, err := installer.readBuildInfo(ctx, dir)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errPlanChanged, err)
+		}
+		if current.Pkgbase != base {
+			return fmt.Errorf("%w: %s (%s)", errPlanChanged, current.Pkgbase, dir)
+		}
+	}
+	return nil
+}
+
 // Recheck recipes after edits, hooks and previous layers. With a shared
 // BUILDDIR, makepkg derives its workspace from pkgbase, not the checkout path.
 func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]*dep.InstallInfo,
-	buildDirs map[string]string, lastLayer bool,
+	buildDirs map[string]string, lastLayer bool, plan *layerPlan,
 ) (map[string]*dep.InstallInfo, error) {
 	type check struct {
 		info *gosrc.Srcinfo
@@ -40,15 +82,7 @@ func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]
 
 	err := runParallel(ctx, checks, installer.parallelBuilds, func(base string, result *check) error {
 		dir := buildDirs[base]
-		cmd := installer.exeCmd.BuildMakepkgCmd(ctx, dir, "--printsrcinfo")
-		// A subprocess may keep makepkg's output pipes open after cancellation.
-		cmd.WaitDelay = time.Second
-		out, stderr, err := installer.exeCmd.Capture(cmd)
-		if err != nil {
-			result.err = fmt.Errorf("%s: %w: %s", dir, err, stderr)
-		} else {
-			result.info, result.err = gosrc.Parse(out)
-		}
+		result.info, result.err = installer.readBuildInfo(ctx, dir)
 		if result.err != nil {
 			if lastLayer {
 				return nil // Other independent bases can still build.
@@ -67,22 +101,24 @@ func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]
 
 	// With a shared PKGDEST, even unrequested split packages and
 	// automatically generated debug packages can overwrite each other.
-	owners := make(map[string]string)
+	plan.owners = make(map[string]string)
+	plan.versions = make(map[string]string)
 	for base, result := range checks {
 		if result.err != nil {
 			continue
 		}
+		plan.versions[base] = result.info.Version()
 		names := []string{base + "-debug"}
 		for i := range result.info.Packages {
 			names = append(names, result.info.Packages[i].Pkgname)
 		}
 		for _, name := range names {
-			if owner, ok := owners[name]; ok && owner != base {
+			if owner, ok := plan.owners[name]; ok && owner != base {
 				return nil, errors.New(gotext.Get(
 					"package bases %s and %s may both produce %s, build them separately with distinct output directories",
 					owner, base, name))
 			}
-			owners[name] = base
+			plan.owners[name] = base
 		}
 	}
 
@@ -109,7 +145,7 @@ func buildParallel(ctx context.Context, bases []string, limit int, lastLayer boo
 	}
 	err := runParallel(ctx, results, limit, func(base string, result *buildResult) error {
 		result.dests, result.err = build(base)
-		if result.err != nil && !lastLayer {
+		if result.err != nil && (!lastLayer || errors.Is(result.err, errPlanChanged)) {
 			return fmt.Errorf("%s - %w", gotext.Get("error making: %s", base), result.err)
 		}
 		return nil

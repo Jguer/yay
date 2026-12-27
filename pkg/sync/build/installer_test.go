@@ -62,7 +62,7 @@ func TestInstaller_ForcedRebuildsCachedPackages(t *testing.T) {
 				IsCorrectVersionInstalledFn: func(string, string) bool { return true },
 			}, &exe.MockBuilder{Runner: runner}, &vcs.Mock{}, parser.ModeAny, tc.mode, false, newTestLogger())
 
-			dests, err := installer.buildPkg(t.Context(), dir, "foo", false, tc.needed, tc.isTarget)
+			dests, err := installer.buildPkg(t.Context(), dir, "foo", false, tc.needed, tc.isTarget, layerPlan{})
 			require.NoError(t, err)
 			require.Len(t, runner.ShowCalls, 2)
 			buildArgs := runner.ShowCalls[1].Args[0].(*exec.Cmd).Args

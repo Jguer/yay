@@ -42,6 +42,8 @@ func TestParallelBuildsCLI(t *testing.T) {
 		{"sync transaction flags", "-S", "2", "--install", "", "--parallelbuilds 1"},
 		{"save incompatible flags", "-B", "2", "-sir", "save", "--parallelbuilds 1"},
 		{"failed metadata command", "-B", "2", "", "fail", "broken recipe"},
+		{"output added by pkgver", "-B", "2", "", "new-output", "package outputs changed"},
+		{"base changed by pkgver", "-B", "2", "", "new-base", "package outputs changed"},
 		{"stale metadata", "-B", "2", "", "stale", ".SRCINFO"},
 		{"shared split output", "-B", "2", "", "shared", "may both produce shared"},
 		{"shared debug output", "-B", "2", "", "debug", "may both produce fixture-a-debug"},
@@ -59,6 +61,10 @@ func TestParallelBuildsCLI(t *testing.T) {
 				info := fmt.Sprintf("pkgbase = %s\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = any\npkgname = %s\n", base, base)
 				write(base+"/.SRCINFO", info, 0o600)
 				switch tc.extra {
+				case "new-output", "new-base":
+					if base == "fixture-b" {
+						write(base+"/"+tc.extra, "", 0o600)
+					}
 				case "fail":
 					if base == "fixture-b" {
 						write(base+"/fail", "", 0o600)
@@ -103,7 +109,9 @@ func TestParallelBuildsCLI(t *testing.T) {
 				if tc.flags != "" {
 					require.NoFileExists(t, filepath.Join(dir, "started"))
 				}
-				if tc.extra == "fail" {
+				if tc.extra == "new-output" || tc.extra == "new-base" {
+					require.NoFileExists(t, filepath.Join(dir, "fixture-b", "packaging"))
+				} else if tc.extra == "fail" {
 					require.FileExists(t, filepath.Join(dir, "fixture-a", "fixture-a-1-1-any.pkg.tar.zst"))
 					require.NoFileExists(t, filepath.Join(dir, "fixture-b", "fixture-b-1-1-any.pkg.tar.zst"))
 				} else {
@@ -135,9 +143,14 @@ case " $* " in
  *" --printsrcinfo "*)
     if [ -e fail ]; then echo "broken recipe" >&2; exit 1; fi
     cat PKGBUILD; exit 0 ;;
- *" --packagelist "*) echo "$archive"; exit 0 ;;
- *" --nobuild "*) touch ../building ;;
- *" --holdver "*) touch "$archive" ;;
+ *" --packagelist "*)
+    if [ -e new-output ]; then echo "$PWD/fixture-a-2-1-any.pkg.tar.zst"; fi
+    if [ -e new-base ]; then echo "$PWD/fixture-b-2-1-any.pkg.tar.zst"; else echo "$archive"; fi
+    exit 0 ;;
+ *" --nobuild "*)
+    touch ../building
+    if [ -e new-base ]; then sed -i 's/pkgbase = fixture-b/pkgbase = fixture-a/' PKGBUILD; fi ;;
+ *" --holdver "*) touch packaging "$archive" ;;
 esac
 read -r answer || answer=EOF
 echo "$answer" >> stdin

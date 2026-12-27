@@ -249,7 +249,9 @@ bases in a layer, yay checks each PKGBUILD with makepkg \-\-printsrcinfo.
 To prevent collisions in shared BUILDDIR and PKGDEST directories, yay
 stops if a pkgbase differs from the plan or two bases may produce the same
 package name, including split and debug packages. Build overlapping packages
-separately with distinct output directories.
+separately with distinct output directories. After source preparation, yay
+checks the actual package list against the reserved names before packaging.
+If pkgver() changes the version, yay also rechecks the package base.
 
 .TP
 .B \-\-requestsplitn <number>

@@ -120,14 +120,15 @@ func (installer *Installer) Install(ctx context.Context,
 	limit := installer.parallelBuilds
 	for i, v := range slices.Backward(targets) {
 		lastLayer := i == 0
+		plan := layerPlan{limit: limit}
 		if limit > 1 && len(v) > 1 {
 			var err error
-			v, err = installer.verifiedLayer(ctx, v, pkgBuildDirs, lastLayer)
+			v, err = installer.verifiedLayer(ctx, v, pkgBuildDirs, lastLayer, &plan)
 			if err != nil {
 				return err
 			}
 		}
-		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, lastLayer, excluded, limit)
+		errI := installer.handleLayer(ctx, cmdArgs, v, pkgBuildDirs, lastLayer, excluded, plan)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -139,7 +140,7 @@ func (installer *Installer) Install(ctx context.Context,
 
 		if errI != nil {
 			errs = append(errs, errI)
-			if lastLayer {
+			if lastLayer || errors.Is(errI, errPlanChanged) {
 				break
 			}
 
@@ -168,7 +169,7 @@ func (installer *Installer) handleLayer(ctx context.Context,
 	layer map[string]*dep.InstallInfo,
 	pkgBuildDirs map[string]string,
 	lastLayer bool,
-	excluded []string, limit int,
+	excluded []string, plan layerPlan,
 ) error {
 	// Install layer
 	nameToBaseMap := make(map[string]string, len(layer))
@@ -241,7 +242,7 @@ func (installer *Installer) handleLayer(ctx context.Context,
 	}
 
 	errAur := installer.installAURPackages(ctx, cmdArgs, aurDeps, aurExp,
-		aurOrigTargetBases, nameToBaseMap, pkgBuildDirs, limit, lastLayer,
+		aurOrigTargetBases, nameToBaseMap, pkgBuildDirs, plan, lastLayer,
 		installer.appendNoConfirm())
 
 	return errAur
@@ -251,7 +252,7 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 	cmdArgs *parser.Arguments,
 	aurDepNames, aurExpNames, aurOrigTargetBases mapset.Set[string],
 	nameToBase, pkgBuildDirsByBase map[string]string,
-	limit int,
+	plan layerPlan,
 	lastLayer bool,
 	noConfirm bool,
 ) error {
@@ -263,17 +264,17 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 	needed := cmdArgs.ExistsArg("needed")
 	build := func(base string) (map[string]string, error) {
 		installer.log.Debugln("building pkgbase", base)
-		return installer.buildPkg(ctx, pkgBuildDirsByBase[base], base, true, needed, aurOrigTargetBases.Contains(base))
+		return installer.buildPkg(ctx, pkgBuildDirsByBase[base], base, true, needed, aurOrigTargetBases.Contains(base), plan)
 	}
 
 	results := make(map[string]*buildResult)
-	if limit > 1 {
+	if plan.limit > 1 {
 		bases := make([]string, 0, len(all))
 		for _, name := range all {
 			bases = append(bases, nameToBase[name])
 		}
 		var err error
-		results, err = buildParallel(ctx, bases, limit, lastLayer, build)
+		results, err = buildParallel(ctx, bases, plan.limit, lastLayer, build)
 		if err != nil {
 			return err
 		}
@@ -344,7 +345,7 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 
 func (installer *Installer) buildPkg(ctx context.Context,
 	dir, base string,
-	installIncompatible, needed, isTarget bool,
+	installIncompatible, needed, isTarget bool, plan layerPlan,
 ) (map[string]string, error) {
 	args := []string{"--nobuild", "-f"}
 
@@ -365,6 +366,12 @@ func (installer *Installer) buildPkg(ctx context.Context,
 	pkgdests, pkgVersion, errList := parsePackageList(ctx, installer.exeCmd, dir)
 	if errList != nil {
 		return nil, errList
+	}
+
+	if plan.owners != nil {
+		if err := installer.checkOutputs(ctx, plan, dir, base, pkgVersion, pkgdests); err != nil {
+			return nil, err
+		}
 	}
 
 	switch {
