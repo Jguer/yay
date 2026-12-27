@@ -1813,6 +1813,9 @@ func TestInstallerParallelLayers(t *testing.T) {
 				start := time.Now()
 				runner := &exe.MockRunner{
 					CaptureFn: func(cmd *exec.Cmd) (string, string, error) {
+						if slices.Contains(cmd.Args, "--printsrcinfo") {
+							return fixtureSrcInfo(cmd.Dir), "", nil
+						}
 						return filepath.Join(dir, cmd.Dir+"-1-1-any.pkg.tar.zst"), "", nil
 					},
 					ShowFn: func(cmd *exec.Cmd) error {
@@ -1847,4 +1850,28 @@ func TestInstallerParallelLayers(t *testing.T) {
 			})
 		})
 	}
+}
+
+func fixtureSrcInfo(base string) string {
+	return fmt.Sprintf("pkgbase = %s\n\tpkgver = 1\n\tpkgrel = 1\n\tarch = any\npkgname = %s\n", base, base)
+}
+
+func TestInstallerParallelEditedAURBase(t *testing.T) {
+	t.Parallel()
+	// A local edit changed b's pkgbase to a after dependency resolution.
+	runner := &exe.MockRunner{CaptureFn: func(cmd *exec.Cmd) (string, string, error) {
+		if !slices.Contains(cmd.Args, "--printsrcinfo") {
+			return "", "", errors.New("unexpected command")
+		}
+		return fixtureSrcInfo("a"), "", nil
+	}}
+	installer := NewInstaller(nil, &exe.MockBuilder{Runner: runner}, nil, parser.ModeAny, parser.RebuildModeAll, false, newTestLogger())
+	installer.SetParallelBuilds(2)
+	targets := []map[string]*dep.InstallInfo{{
+		"a": {Source: dep.AUR, Reason: dep.Explicit, AURBase: "a"},
+		"b": {Source: dep.AUR, Reason: dep.Explicit, AURBase: "b"},
+	}}
+	err := installer.Install(t.Context(), parser.MakeArguments(), targets, map[string]string{"a": "a", "b": "b"}, nil, false)
+	require.ErrorContains(t, err, "expected pkgbase b, found a")
+	require.Empty(t, runner.ShowCalls)
 }

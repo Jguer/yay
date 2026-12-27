@@ -35,6 +35,7 @@ func TestParallelBuildsCLI(t *testing.T) {
 		stale     bool
 		wantError string
 	}{
+		{"invalid limit", "-B", "2,invalid", "", false, "single positive integer"},
 		{"serial input", "-B", "1", "", false, ""},
 		{"parallel EOF", "-B", "2", "--nocheck", false, ""},
 		{"transaction flags", "-B", "2", "-si", false, "--parallelbuilds 1"},

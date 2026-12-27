@@ -243,9 +243,9 @@ uses its own makepkg job settings, so account for CPU and memory usage.
 With a limit above 1, makepkg receives no standard input. Use a limit of 1
 for interactive builds. Options that let makepkg install packages, change
 dependencies or change its working directory (\-i, \-s, \-r, \-D and their
-long forms) are incompatible with parallel builds. For local PKGBUILDs,
-keep the pkgbase in .SRCINFO in sync with the recipe to avoid sharing a
-build directory.
+long forms) are incompatible with parallel builds. Before building multiple
+bases, yay checks each PKGBUILD with makepkg \-\-printsrcinfo. A pkgbase
+mismatch stops the operation to prevent collisions in a shared BUILDDIR.
 
 .TP
 .B \-\-requestsplitn <number>

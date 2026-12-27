@@ -19,10 +19,10 @@ func (c *Configuration) ParseCommandLine(a *parser.Arguments) error {
 }
 
 func (c *Configuration) extractYayOptions(a *parser.Arguments) error {
-	if value, _, ok := a.GetArg("parallelbuilds"); ok {
+	if value, multiple, ok := a.GetArg("parallelbuilds"); ok {
 		n, err := strconv.Atoi(value)
-		if err != nil || n < 1 {
-			return errors.New(gotext.Get("--parallelbuilds requires a positive integer"))
+		if err != nil || multiple || n < 1 {
+			return errors.New(gotext.Get("--parallelbuilds requires a single positive integer"))
 		}
 		c.ParallelBuilds = n
 		a.DelArg("parallelbuilds")
