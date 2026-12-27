@@ -21,9 +21,8 @@ type buildResult struct {
 
 // All workers read the same output assignments, frozen before --nobuild.
 type layerPlan struct {
-	limit    int
-	owners   map[string]string
-	versions map[string]string
+	limit  int
+	owners map[string]string
 }
 
 var errPlanChanged = errors.New(gotext.Get("package outputs changed during preparation"))
@@ -42,20 +41,24 @@ func (installer *Installer) readBuildInfo(ctx context.Context, dir string) (*gos
 // pkgver() can rewrite a recipe during --nobuild. Never let a worker write
 // an archive outside its original assignments, even if the name was unused.
 func (installer *Installer) checkOutputs(ctx context.Context, plan layerPlan,
-	dir, base, version string, dests map[string]string,
+	dir, base string, dests map[string]string,
 ) error {
 	for name := range dests {
 		if plan.owners[name] != base {
 			return fmt.Errorf("%w: %s (%s)", errPlanChanged, name, dir)
 		}
 	}
-	if plan.versions[base] != version {
-		current, err := installer.readBuildInfo(ctx, dir)
-		if err != nil {
-			return fmt.Errorf("%w: %w", errPlanChanged, err)
-		}
-		if current.Pkgbase != base {
-			return fmt.Errorf("%w: %s (%s)", errPlanChanged, current.Pkgbase, dir)
+	// A dynamic pkgbase can change even when the version stays the same.
+	current, err := installer.readBuildInfo(ctx, dir)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errPlanChanged, err)
+	}
+	if current.Pkgbase != base {
+		return fmt.Errorf("%w: %s (%s)", errPlanChanged, current.Pkgbase, dir)
+	}
+	for i := range current.Packages {
+		if name := current.Packages[i].Pkgname; plan.owners[name] != base {
+			return fmt.Errorf("%w: %s (%s)", errPlanChanged, name, dir)
 		}
 	}
 	return nil
@@ -80,7 +83,7 @@ func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]
 		return layer, nil
 	}
 
-	err := runParallel(ctx, checks, installer.parallelBuilds, func(base string, result *check) error {
+	err := runParallel(ctx, checks, plan.limit, func(base string, result *check) error {
 		dir := buildDirs[base]
 		result.info, result.err = installer.readBuildInfo(ctx, dir)
 		if result.err != nil {
@@ -102,12 +105,10 @@ func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]
 	// With a shared PKGDEST, even unrequested split packages and
 	// automatically generated debug packages can overwrite each other.
 	plan.owners = make(map[string]string)
-	plan.versions = make(map[string]string)
 	for base, result := range checks {
 		if result.err != nil {
 			continue
 		}
-		plan.versions[base] = result.info.Version()
 		names := []string{base + "-debug"}
 		for i := range result.info.Packages {
 			names = append(names, result.info.Packages[i].Pkgname)
@@ -161,22 +162,28 @@ func runParallel[T any](ctx context.Context, tasks map[string]T, limit int, run 
 		jobs <- base
 	}
 	close(jobs)
-	dispatch, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
+	dispatch, stop := context.WithCancel(ctx)
+	defer stop()
+	// A later failure can rule out retrying a layer even after dispatch stops.
+	failures := make([]error, min(limit, len(tasks)))
 	var workers sync.WaitGroup
-	for range min(limit, len(tasks)) {
+	for i := range failures {
 		workers.Go(func() {
 			for base := range jobs {
 				if dispatch.Err() != nil {
 					return
 				}
 				if err := run(base, tasks[base]); err != nil {
-					stop(err)
+					failures[i] = err
+					stop()
 					return
 				}
 			}
 		})
 	}
 	workers.Wait()
-	return context.Cause(dispatch)
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return errors.Join(failures...)
 }

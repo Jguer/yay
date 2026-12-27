@@ -121,7 +121,8 @@ func (installer *Installer) Install(ctx context.Context,
 	for i, v := range slices.Backward(targets) {
 		lastLayer := i == 0
 		plan := layerPlan{limit: limit}
-		if limit > 1 && len(v) > 1 {
+		// Even serial retries of merged layers must revalidate their outputs.
+		if installer.parallelBuilds > 1 && len(v) > 1 {
 			var err error
 			v, err = installer.verifiedLayer(ctx, v, pkgBuildDirs, lastLayer, &plan)
 			if err != nil {
@@ -293,7 +294,7 @@ func (installer *Installer) installAURPackages(ctx context.Context,
 			results[base] = result
 		}
 		if result.err != nil {
-			if !lastLayer {
+			if !lastLayer || errors.Is(result.err, errPlanChanged) {
 				return fmt.Errorf("%s - %w", gotext.Get("error making: %s", base), result.err)
 			}
 			// Report a failed split package base only once.
@@ -369,7 +370,7 @@ func (installer *Installer) buildPkg(ctx context.Context,
 	}
 
 	if plan.owners != nil {
-		if err := installer.checkOutputs(ctx, plan, dir, base, pkgVersion, pkgdests); err != nil {
+		if err := installer.checkOutputs(ctx, plan, dir, base, pkgdests); err != nil {
 			return nil, err
 		}
 	}

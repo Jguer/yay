@@ -43,7 +43,7 @@ func TestParallelBuildsCLI(t *testing.T) {
 		{"save incompatible flags", "-B", "2", "-sir", "save", "--parallelbuilds 1"},
 		{"failed metadata command", "-B", "2", "", "fail", "broken recipe"},
 		{"output added by pkgver", "-B", "2", "", "new-output", "package outputs changed"},
-		{"base changed by pkgver", "-B", "2", "", "new-base", "package outputs changed"},
+		{"base changed at same version", "-B", "2", "", "new-base", "package outputs changed"},
 		{"stale metadata", "-B", "2", "", "stale", ".SRCINFO"},
 		{"shared split output", "-B", "2", "", "shared", "may both produce shared"},
 		{"shared debug output", "-B", "2", "", "debug", "may both produce fixture-a-debug"},
@@ -145,7 +145,7 @@ case " $* " in
     cat PKGBUILD; exit 0 ;;
  *" --packagelist "*)
     if [ -e new-output ]; then echo "$PWD/fixture-a-2-1-any.pkg.tar.zst"; fi
-    if [ -e new-base ]; then echo "$PWD/fixture-b-2-1-any.pkg.tar.zst"; else echo "$archive"; fi
+    echo "$archive"
     exit 0 ;;
  *" --nobuild "*)
     touch ../building

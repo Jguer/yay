@@ -61,3 +61,21 @@ func TestParallelBuildCanceled(t *testing.T) {
 	})
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestParallelBuildLatePlanChangePreventsRetry(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		failure := errors.New("ordinary failure")
+		_, err := buildParallel(t.Context(), []string{"a", "b"}, 2, false,
+			func(base string) (map[string]string, error) {
+				if base == "a" {
+					time.Sleep(time.Second)
+					return nil, failure
+				}
+				time.Sleep(2 * time.Second)
+				return nil, errPlanChanged
+			})
+		require.ErrorIs(t, err, failure)
+		require.ErrorIs(t, err, errPlanChanged)
+	})
+}
