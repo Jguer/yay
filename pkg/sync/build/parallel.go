@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -22,9 +23,9 @@ type buildResult struct {
 
 // All workers read the same output assignments, frozen before --nobuild.
 type layerPlan struct {
-	limit          int
-	owners         map[string]string
-	vcsPreparation map[string]chan struct{}
+	limit             int
+	owners            map[string]string
+	sourcePreparation map[string]chan struct{}
 }
 
 // makepkg may update a shared VCS checkout in SRCDEST and then copy it
@@ -129,14 +130,28 @@ func (installer *Installer) verifiedLayer(ctx context.Context, layer map[string]
 	// With a shared PKGDEST, even unrequested split packages and
 	// automatically generated debug packages can overwrite each other.
 	plan.owners = make(map[string]string)
-	plan.vcsPreparation = make(map[string]chan struct{})
-	vcsLock := make(chan struct{}, 1)
+	plan.sourcePreparation = make(map[string]chan struct{})
+	sourceLock := make(chan struct{}, 1)
+	sourceOwners := make(map[string]string)
 	for base, result := range checks {
 		if result.err != nil {
 			continue
 		}
 		if usesVCS(result.info.Source) {
-			plan.vcsPreparation[base] = vcsLock
+			plan.sourcePreparation[base] = sourceLock
+		}
+		// Retries of failed source downloads also write to SRCDEST.
+		// makepkg uses the alias before :: or the last URL component.
+		for _, src := range result.info.Source {
+			name, _, aliased := strings.Cut(src.Value, "::")
+			if !aliased {
+				name = path.Base(src.Value)
+			}
+			if prev, ok := sourceOwners[name]; ok && prev != base {
+				plan.sourcePreparation[base] = sourceLock
+				plan.sourcePreparation[prev] = sourceLock
+			}
+			sourceOwners[name] = base
 		}
 		names := []string{base + "-debug"}
 		for i := range result.info.Packages {

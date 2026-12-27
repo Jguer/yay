@@ -360,7 +360,7 @@ func (installer *Installer) buildPkg(ctx context.Context,
 
 	// Source extraction and pkgver bump.
 	prepare := func() error {
-		if lock := plan.vcsPreparation[base]; lock != nil {
+		if lock := plan.sourcePreparation[base]; lock != nil {
 			select {
 			case lock <- struct{}{}:
 				defer func() { <-lock }()

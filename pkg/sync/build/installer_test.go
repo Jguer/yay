@@ -1798,13 +1798,16 @@ func TestInstallerParallelLayers(t *testing.T) {
 		name     string
 		limit    int
 		retry    bool
-		vcs      bool
+		source   string
 		duration time.Duration
 	}{
-		{"default", 0, false, false, 3 * time.Second},
-		{"parallel", 2, false, false, 2 * time.Second},
-		{"merged layer retries serially", 2, true, false, 4 * time.Second},
-		{"VCS preparation only is serial", 2, false, true, 4 * time.Second},
+		{"default", 0, false, "", 3 * time.Second},
+		{"parallel", 2, false, "", 2 * time.Second},
+		{"merged layer retries serially", 2, true, "", 4 * time.Second},
+		{"VCS preparation only is serial", 2, false, "repo::svn+file:///repo#revision=2", 4 * time.Second},
+		{"shared filename", 2, false, "file:///archives/common.tar", 4 * time.Second},
+		{"shared alias", 2, false, "common::file:///archives/BASE", 4 * time.Second},
+		{"different sources", 2, false, "file:///archives/BASE.tar", 3 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -1817,15 +1820,16 @@ func TestInstallerParallelLayers(t *testing.T) {
 					CaptureFn: func(cmd *exec.Cmd) (string, string, error) {
 						if slices.Contains(cmd.Args, "--printsrcinfo") {
 							info := fixtureSrcInfo(cmd.Dir)
-							if tc.vcs {
-								info = strings.Replace(info, "pkgname =", "\tsource = repo::svn+file:///repo#revision=2\npkgname =", 1)
+							if tc.source != "" {
+								src := strings.ReplaceAll(tc.source, "BASE", cmd.Dir)
+								info = strings.Replace(info, "pkgname =", "\tsource = "+src+"\npkgname =", 1)
 							}
 							return info, "", nil
 						}
 						return filepath.Join(dir, cmd.Dir+"-1-1-any.pkg.tar.zst"), "", nil
 					},
 					ShowFn: func(cmd *exec.Cmd) error {
-						if tc.vcs && cmd.Dir != "app" && slices.Contains(cmd.Args, "--nobuild") {
+						if tc.source != "" && cmd.Dir != "app" && slices.Contains(cmd.Args, "--nobuild") {
 							time.Sleep(time.Second)
 						}
 						if !slices.Contains(cmd.Args, "--holdver") {
