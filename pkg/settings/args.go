@@ -52,6 +52,40 @@ func (c *Configuration) extractYayOptions(a *parser.Arguments) error {
 	return nil
 }
 
+// ValidateBuildFlags runs before any makepkg command, including source downloads.
+// Workers must not run pacman transactions or redirect builds to a shared directory.
+func (c *Configuration) ValidateBuildFlags() error {
+	if c.ParallelBuilds <= 1 {
+		return nil
+	}
+	for flag := range strings.FieldsSeq(c.MFlags) {
+		if incompatibleBuildFlag(flag) {
+			return errors.New(gotext.Get("makepkg option %s is incompatible with parallel builds, use --parallelbuilds 1", flag))
+		}
+	}
+	return nil
+}
+
+func incompatibleBuildFlag(flag string) bool {
+	if strings.HasPrefix(flag, "--") {
+		// makepkg accepts unambiguous prefixes of long options.
+		name, _, _ := strings.Cut(flag, "=")
+		for _, option := range []string{"--install", "--syncdeps", "--rmdeps", "--dir"} {
+			if len(name) > 2 && strings.HasPrefix(option, name) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Short options can be grouped. Everything following -p is its argument.
+	if short, ok := strings.CutPrefix(flag, "-"); ok {
+		options, _, _ := strings.Cut(short, "p")
+		return strings.ContainsAny(options, "isrD")
+	}
+	return false
+}
+
 func (c *Configuration) handleOption(option, value string) bool {
 	boolValue, err := strconv.ParseBool(value)
 	if err != nil {

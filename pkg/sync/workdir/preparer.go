@@ -251,7 +251,44 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 		return nil, err
 	}
 
+	if preper.cfg.ParallelBuilds > 1 && len(pkgBuildDirsByBase) > 1 {
+		if err := preper.verifyLocalBases(ctx, targets, pkgBuildDirsByBase); err != nil {
+			return nil, err
+		}
+	}
 	return pkgBuildDirsByBase, nil
+}
+
+// Check the final PKGBUILDs after merges, edits and hooks. With a shared
+// BUILDDIR, makepkg derives its workspace from pkgbase, not the checkout path.
+func (preper *Preparer) verifyLocalBases(ctx context.Context, targets []map[string]*dep.InstallInfo, dirs map[string]string) error {
+	checked := make(map[string]bool)
+	for _, layer := range targets {
+		for _, info := range layer {
+			if info.Source != dep.SrcInfo && info.Source != dep.PkgbuildRepo {
+				continue
+			}
+			base := info.AURBase
+			if checked[base] {
+				continue
+			}
+			dir := dirs[base]
+			out, stderr, err := preper.cmdBuilder.Capture(preper.cmdBuilder.BuildMakepkgCmd(ctx, dir, "--printsrcinfo"))
+			if err != nil {
+				return fmt.Errorf("%s: %w: %s", dir, err, stderr)
+			}
+			current, err := gosrc.Parse(out)
+			if err != nil {
+				return fmt.Errorf("%s: %w", dir, err)
+			}
+			if current.Pkgbase != base {
+				return fmt.Errorf("%s: %s", dir,
+					gotext.Get("expected pkgbase %s, found %s. Regenerate .SRCINFO before building in parallel", base, current.Pkgbase))
+			}
+			checked[base] = true
+		}
+	}
+	return nil
 }
 
 func (preper *Preparer) needToCloneAURBase(installInfo *dep.InstallInfo, pkgbuildDir string) bool {

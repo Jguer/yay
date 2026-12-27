@@ -62,6 +62,10 @@ func installLocalPKGBUILD(
 	cmdArgs *parser.Arguments,
 	dbExecutor db.Executor,
 ) error {
+	if err := run.Cfg.ValidateBuildFlags(); err != nil {
+		return err
+	}
+
 	aurCache := run.AURClient
 	noCheck := strings.Contains(run.Cfg.MFlags, "--nocheck")
 

@@ -23,6 +23,10 @@ func syncInstall(ctx context.Context,
 	cmdArgs *parser.Arguments,
 	dbExecutor db.Executor,
 ) error {
+	if err := run.Cfg.ValidateBuildFlags(); err != nil {
+		return err
+	}
+
 	aurCache := run.AURClient
 	refreshArg := cmdArgs.ExistsArg("y", "refresh")
 	noDeps := cmdArgs.ExistsArg("d", "nodeps")

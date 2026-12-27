@@ -23,3 +23,23 @@ func TestParallelBuildsOption(t *testing.T) {
 	require.Equal(t, 3, cfg.ParallelBuilds)
 	require.False(t, args.ExistsArg("parallelbuilds"))
 }
+
+func TestParallelBuildFlags(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultConfig("test")
+	for _, flag := range []string{
+		"-i", "-s", "-r", "-si", "-Csr", "-sir", "--install", "--syncdeps", "--rmdeps",
+		"--nocheck -i", "--in", "--sy", "--rm", "--dir=/tmp", "-D/tmp", "-fD /tmp",
+	} {
+		cfg.MFlags = flag
+		cfg.ParallelBuilds = 2
+		require.ErrorContains(t, cfg.ValidateBuildFlags(), "--parallelbuilds 1", flag)
+		cfg.ParallelBuilds = 1
+		require.NoError(t, cfg.ValidateBuildFlags(), flag)
+	}
+	cfg.ParallelBuilds = 2
+	for _, flag := range []string{"", "-Cf --nocheck", "--ignorearch --sign", "--skipinteg", "-pPKGBUILD.custom", "--key signing-key"} {
+		cfg.MFlags = flag
+		require.NoError(t, cfg.ValidateBuildFlags(), flag)
+	}
+}

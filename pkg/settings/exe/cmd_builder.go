@@ -49,6 +49,7 @@ type CmdBuilder struct {
 	GPGBin           string
 	GPGFlags         []string
 	MakepkgFlags     []string
+	parallelBuilds   bool
 	MakepkgConfPath  string
 	MakepkgBin       string
 	SudoBin          string
@@ -69,6 +70,7 @@ func NewCmdBuilder(cfg *settings.Configuration, runner Runner, logger *text.Logg
 		GPGBin:           cfg.GpgBin,
 		GPGFlags:         strings.Fields(cfg.GpgFlags),
 		MakepkgFlags:     strings.Fields(cfg.MFlags),
+		parallelBuilds:   cfg.ParallelBuilds > 1,
 		MakepkgConfPath:  cfg.MakepkgConf,
 		MakepkgBin:       cfg.MakepkgBin,
 		SudoBin:          cfg.SudoBin,
@@ -152,9 +154,11 @@ func (c *CmdBuilder) BuildMakepkgCmd(ctx context.Context, dir string, extraArgs 
 
 	cmd := exec.CommandContext(ctx, c.MakepkgBin, args...)
 	cmd.Dir = dir
-
 	cmd = c.deElevateCommand(ctx, cmd)
-
+	if c.parallelBuilds {
+		// Parallel makepkg processes must not consume each other's answers.
+		cmd.Stdin = strings.NewReader("")
+	}
 	return cmd
 }
 
