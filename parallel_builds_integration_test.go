@@ -40,6 +40,8 @@ func TestParallelBuildsCLI(t *testing.T) {
 		{"parallel EOF", "-B", "2", "--nocheck", "", ""},
 		{"transaction flags", "-B", "2", "-si", "", "--parallelbuilds 1"},
 		{"sync transaction flags", "-S", "2", "--install", "", "--parallelbuilds 1"},
+		{"end of options", "-B", "2", "--nodeps --nosign --nocheck -f --", "", "--parallelbuilds 1"},
+		{"missing option argument", "-B", "2", "--nosign --key", "", "--parallelbuilds 1"},
 		{"save incompatible flags", "-B", "2", "-sir", "save", "--parallelbuilds 1"},
 		{"failed metadata command", "-B", "2", "", "fail", "broken recipe"},
 		{"output added by pkgver", "-B", "2", "", "new-output", "package outputs changed"},

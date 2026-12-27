@@ -244,8 +244,10 @@ and memory usage.
 With a limit above 1, makepkg receives no standard input. Use a limit of 1
 for interactive builds. Options that let makepkg install packages, change
 dependencies or change its working directory (\-i, \-s, \-r, \-D and their
-long forms) are incompatible with parallel builds. Before building multiple
-bases in a layer, yay checks each PKGBUILD with makepkg \-\-printsrcinfo.
+long forms) are incompatible with parallel builds. Do not pass an option
+terminator (\-\-) or an option missing its argument in \-\-mflags.
+Before building multiple bases in a layer, yay checks each PKGBUILD with
+makepkg \-\-printsrcinfo.
 To prevent collisions in shared BUILDDIR and PKGDEST directories, yay
 stops if a pkgbase differs from the plan or two bases may produce the same
 package name, including split and debug packages. Build overlapping packages

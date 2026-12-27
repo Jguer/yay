@@ -30,6 +30,7 @@ func TestParallelBuildFlags(t *testing.T) {
 	for _, flag := range []string{
 		"-i", "-s", "-r", "-si", "-Csr", "-sir", "--install", "--syncdeps", "--rmdeps",
 		"--nocheck -i", "--in", "--sy", "--rm", "--dir=/tmp", "-D/tmp", "-fD /tmp",
+		"--", "-f --", "--key", "--k", "--config", "--conf", "-p", "-fp",
 	} {
 		cfg.MFlags = flag
 		cfg.ParallelBuilds = 2
@@ -38,7 +39,8 @@ func TestParallelBuildFlags(t *testing.T) {
 		require.NoError(t, cfg.ValidateBuildFlags(), flag)
 	}
 	cfg.ParallelBuilds = 2
-	for _, flag := range []string{"", "-Cf --nocheck", "--ignorearch --sign", "--skipinteg", "-pPKGBUILD.custom", "--key signing-key"} {
+	for _, flag := range []string{"", "-Cf --nocheck", "--ignorearch --sign", "--skipinteg", "-pPKGBUILD.custom", "-p PKGBUILD",
+		"--key signing-key", "--key=signing-key", "--config my.conf", "--config=my.conf"} {
 		cfg.MFlags = flag
 		require.NoError(t, cfg.ValidateBuildFlags(), flag)
 	}

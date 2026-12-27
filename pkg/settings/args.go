@@ -65,18 +65,31 @@ func (c *Configuration) ValidateBuildFlags() error {
 	if c.ParallelBuilds <= 1 {
 		return nil
 	}
-	for flag := range strings.FieldsSeq(c.MFlags) {
-		if incompatibleBuildFlag(flag) {
+	flags := strings.Fields(c.MFlags)
+	for i, flag := range flags {
+		if incompatibleBuildFlag(flag, i == len(flags)-1) {
 			return errors.New(gotext.Get("makepkg option %s is incompatible with parallel builds, use --parallelbuilds 1", flag))
 		}
 	}
 	return nil
 }
 
-func incompatibleBuildFlag(flag string) bool {
+func incompatibleBuildFlag(flag string, last bool) bool {
+	// yay appends its operation after MFlags. An option terminator or
+	// missing argument could turn --printsrcinfo into a full package build.
+	if flag == "--" {
+		return true
+	}
 	if strings.HasPrefix(flag, "--") {
 		// makepkg accepts unambiguous prefixes of long options.
-		name, _, _ := strings.Cut(flag, "=")
+		name, _, hasValue := strings.Cut(flag, "=")
+		if last && !hasValue {
+			for _, option := range []string{"--key", "--config"} {
+				if strings.HasPrefix(option, name) {
+					return true
+				}
+			}
+		}
 		for _, option := range []string{"--install", "--syncdeps", "--rmdeps", "--dir"} {
 			if len(name) > 2 && strings.HasPrefix(option, name) {
 				return true
@@ -87,8 +100,8 @@ func incompatibleBuildFlag(flag string) bool {
 
 	// Short options can be grouped. Everything following -p is its argument.
 	if short, ok := strings.CutPrefix(flag, "-"); ok {
-		options, _, _ := strings.Cut(short, "p")
-		return strings.ContainsAny(options, "isrD")
+		options, path, hasPathFlag := strings.Cut(short, "p")
+		return strings.ContainsAny(options, "isrD") || (last && hasPathFlag && path == "")
 	}
 	return false
 }
