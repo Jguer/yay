@@ -2,6 +2,8 @@ package text
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -70,6 +72,11 @@ func (l *Logger) ContinueTask(s string, preset, noConfirm bool) bool {
 	l.OperationInfo(Bold(s), Bold(postFix))
 
 	if _, err := fmt.Fscanln(l.r, &response); err != nil {
+		// Ctrl+C is never a yes, even when that's the default
+		if errors.Is(err, context.Canceled) {
+			return false
+		}
+
 		return preset
 	}
 

@@ -63,7 +63,7 @@ func editor(log *text.Logger, editorConfig, editorFlags string, noConfirm bool) 
 			editorInput, err := log.GetInput("", noConfirm)
 			if err != nil {
 				log.Errorln(err)
-				continue
+				return "", nil
 			}
 
 			editorArgs := strings.Fields(editorInput)

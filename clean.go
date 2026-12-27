@@ -104,15 +104,15 @@ func syncClean(ctx context.Context, run *runtime.Runtime, cmdArgs *parser.Argume
 		}
 	}
 
-	if removeAll {
-		return nil
+	if err := ctx.Err(); err != nil || removeAll {
+		return err
 	}
 
 	if run.Logger.ContinueTask(gotext.Get("Do you want to remove ALL untracked AUR files?"), true, settings.NoConfirm) {
 		return cleanUntracked(ctx, run)
 	}
 
-	return nil
+	return ctx.Err()
 }
 
 func cleanAUR(ctx context.Context, run *runtime.Runtime,
