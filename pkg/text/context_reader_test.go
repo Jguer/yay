@@ -56,3 +56,21 @@ func TestContextReaderPassesInput(t *testing.T) {
 		t.Fatalf("expected %q, got %q", "1 2 3", got)
 	}
 }
+
+func TestContinueTaskCanceledIsNo(t *testing.T) {
+	t.Parallel()
+
+	for _, preset := range []bool{true, false} {
+		pr, pw := io.Pipe()
+		defer pw.Close()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		l := NewLogger(io.Discard, io.Discard, NewContextReader(ctx, pr), false, "test")
+
+		cancel()
+
+		if l.ContinueTask("remove everything?", preset, false) {
+			t.Fatalf("canceled prompt with preset %v was taken as yes", preset)
+		}
+	}
+}

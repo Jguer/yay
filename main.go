@@ -159,6 +159,12 @@ func main() {
 	}()
 
 	if err = handleCmd(ctx, run, cmdArgs, dbExecutor); err != nil {
+		if errors.Is(err, context.Canceled) {
+			// same status the shell reports when SIGINT kills a process
+			ret = 130
+			return
+		}
+
 		if str := err.Error(); str != "" {
 			fallbackLog.Errorln(str)
 		}
