@@ -28,6 +28,8 @@ type AlpmExecutor struct {
 	installedRemotePkgNames []string
 	installedRemotePkgMap   map[string]alpm.Package
 	installedSyncPkgNames   []string
+
+	providerChoices map[string]string // dependency name -> chosen provider
 }
 
 func NewExecutor(pacmanConf *pacmanconf.Config, logger *text.Logger) (*AlpmExecutor, error) {
@@ -184,6 +186,24 @@ func (ae *AlpmExecutor) selectProvider(question alpm.Question, bindings provider
 	if len(providers) == 0 {
 		return
 	}
+
+	// libalpm asks again every time the same dependency is resolved, so reuse
+	// the earlier answer while it is still one of the offered providers.
+	depName := dependency
+	if i := strings.IndexAny(dependency, "<>="); i >= 0 {
+		depName = dependency[:i]
+	}
+
+	if chosen, ok := ae.providerChoices[depName]; ok {
+		for i, provider := range providers {
+			if provider.name == chosen {
+				question.SetAnswerInt(i)
+
+				return
+			}
+		}
+	}
+
 	var menu strings.Builder
 	menu.WriteString(text.Bold(gotext.Get("There are %[1]d providers available for %[2]s:", len(providers), dependency)))
 
@@ -199,6 +219,8 @@ func (ae *AlpmExecutor) selectProvider(question alpm.Question, bindings provider
 	}
 
 	ae.log.OperationInfoln(menu.String())
+
+	choice := 0
 
 	for {
 		ae.log.Println(gotext.Get("\nEnter a number (default=1): "))
@@ -231,10 +253,18 @@ func (ae *AlpmExecutor) selectProvider(question alpm.Question, bindings provider
 			continue
 		}
 
-		question.SetAnswerInt(num - 1)
+		choice = num - 1
 
 		break
 	}
+
+	question.SetAnswerInt(choice)
+
+	if ae.providerChoices == nil {
+		ae.providerChoices = make(map[string]string)
+	}
+
+	ae.providerChoices[depName] = providers[choice].name
 }
 
 func (ae *AlpmExecutor) RefreshHandle() error {

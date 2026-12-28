@@ -55,6 +55,14 @@ func TestSyncSatisfierSelectsProvider(t *testing.T) {
 	require.NotNil(t, pkg)
 	assert.Equal(t, "provider-b", pkg.Name())
 	assert.Contains(t, output.String(), "2 providers available for virtual-pkg>=1")
+
+	// Resolving the same dependency again reuses the answer without asking.
+	for _, dep := range []string{"virtual-pkg>=1", "virtual-pkg"} {
+		pkg = executor.SyncSatisfier(dep)
+		require.NotNil(t, pkg)
+		assert.Equal(t, "provider-b", pkg.Name())
+	}
+	assert.Equal(t, 1, strings.Count(output.String(), "providers available for"))
 }
 
 func TestAlpmExecutor(t *testing.T) {

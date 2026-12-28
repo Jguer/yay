@@ -753,8 +753,10 @@ func (g *Grapher) findDepsFromAUR(ctx context.Context,
 	pkgsToAdd = make([]aurc.Pkg, 0, len(deps))
 
 	missingNeedles := make([]string, 0, len(deps))
+	uncachedDeps := make([]string, 0, len(deps))
 	for _, depString := range deps {
 		if _, ok := g.providerCache[depString]; !ok {
+			uncachedDeps = append(uncachedDeps, depString)
 			depName, _, _ := splitDep(depString)
 			missingNeedles = append(missingNeedles, depName)
 		}
@@ -773,8 +775,9 @@ func (g *Grapher) findDepsFromAUR(ctx context.Context,
 
 		for i := range aurPkgs {
 			pkg := &aurPkgs[i]
-			// Cache by the full depString (including version) for each dep whose name matches
-			for _, depString := range deps {
+			// Cache by the full depString (including version) for each dep whose name matches.
+			// Already cached deps are left alone so a chosen provider is not asked for again.
+			for _, depString := range uncachedDeps {
 				depName, _, _ := splitDep(depString)
 				if depName == pkg.Name {
 					g.providerCache[depString] = append(g.providerCache[depString], *pkg)
@@ -787,7 +790,7 @@ func (g *Grapher) findDepsFromAUR(ctx context.Context,
 				}
 				// Also check provides against versioned deps
 				provideName, _, _ := splitDep(val)
-				for _, depString := range deps {
+				for _, depString := range uncachedDeps {
 					depName, _, _ := splitDep(depString)
 					if depName == provideName {
 						g.providerCache[depString] = append(g.providerCache[depString], *pkg)
