@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/term"
@@ -39,7 +40,19 @@ func resolvePager(pagerConfig string) string {
 		return "less -R"
 	}
 
+	// Kompare ignores stdin unless told to open it as a diff.
+	if fields := strings.Fields(pager); len(fields) == 1 && isKompare(pager) {
+		return fields[0] + " -o -"
+	}
+
 	return pager
+}
+
+// isKompare reports whether the pager command runs Kompare.
+func isKompare(pager string) bool {
+	fields := strings.Fields(pager)
+
+	return len(fields) > 0 && filepath.Base(fields[0]) == "kompare"
 }
 
 // pageThroughPager runs the configured pager with content on stdin.

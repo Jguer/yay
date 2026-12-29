@@ -25,7 +25,10 @@ const (
 func showPkgbuildDiffs(ctx context.Context, cmdBuilder exe.ICmdBuilder, logger *text.Logger,
 	pkgbuildDirs map[string]string, bases []string, pagerConfig string,
 ) error {
-	combined, errs := collectPkgbuildDiffs(ctx, cmdBuilder, logger, pkgbuildDirs, bases)
+	// Graphical viewers parse the input as a patch, so they can't take colors or headers.
+	plain := isStdoutTerminal() && isKompare(resolvePager(pagerConfig))
+
+	combined, errs := collectPkgbuildDiffs(ctx, cmdBuilder, logger, pkgbuildDirs, bases, plain)
 	if combined == "" {
 		return errors.Join(errs...)
 	}
@@ -46,7 +49,7 @@ func showPkgbuildDiffs(ctx context.Context, cmdBuilder exe.ICmdBuilder, logger *
 // collectPkgbuildDiffs captures each selected package's git diff with --no-pager
 // and joins them with package headers into one buffer for a single pager session.
 func collectPkgbuildDiffs(ctx context.Context, cmdBuilder exe.ICmdBuilder, logger *text.Logger,
-	pkgbuildDirs map[string]string, bases []string,
+	pkgbuildDirs map[string]string, bases []string, plain bool,
 ) (string, []error) {
 	var (
 		errs []error
@@ -79,7 +82,7 @@ func collectPkgbuildDiffs(ctx context.Context, cmdBuilder exe.ICmdBuilder, logge
 		}
 
 		args := []string{"--no-pager", "diff"}
-		if text.UseColor {
+		if text.UseColor && !plain {
 			args = append(args, "--color=always")
 		} else {
 			args = append(args, "--color=never")
@@ -98,6 +101,13 @@ func collectPkgbuildDiffs(ctx context.Context, cmdBuilder exe.ICmdBuilder, logge
 		}
 
 		if stdout == "" {
+			continue
+		}
+
+		if plain {
+			buf.WriteString(stdout)
+			buf.WriteByte('\n')
+
 			continue
 		}
 

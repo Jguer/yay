@@ -28,6 +28,9 @@ func TestResolvePager(t *testing.T) {
 		{name: "bare less gets -R", pagerConfig: "less", pager: "most", want: "less -R"},
 		{name: "PAGER bare less gets -R", pagerConfig: "", pager: "less", want: "less -R"},
 		{name: "less with options untouched", pagerConfig: "less -FX", pager: "", want: "less -FX"},
+		{name: "bare kompare reads stdin", pagerConfig: "kompare", pager: "", want: "kompare -o -"},
+		{name: "PAGER kompare path reads stdin", pagerConfig: "", pager: "/usr/bin/kompare", want: "/usr/bin/kompare -o -"},
+		{name: "kompare with options untouched", pagerConfig: "kompare -o -", pager: "", want: "kompare -o -"},
 	}
 
 	for _, tt := range tests {
@@ -77,7 +80,7 @@ func TestCollectPkgbuildDiffs(t *testing.T) {
 		"beta":  "/tmp/beta",
 	}
 
-	out, errs := collectPkgbuildDiffs(context.Background(), builder, logger, dirs, []string{"alpha", "beta"})
+	out, errs := collectPkgbuildDiffs(context.Background(), builder, logger, dirs, []string{"alpha", "beta"}, false)
 	require.Empty(t, errs)
 	require.Contains(t, out, "Showing diff for")
 	require.Contains(t, out, "diff for alpha")

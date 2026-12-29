@@ -310,7 +310,8 @@ build files before building.
 Diffs for all selected packages are collected and shown through a single
 pager. The pager is taken from the \fBpager\fR config option (also settable
 via Lua as \fByay.opt.pager\fR), then \fB$PAGER\fR, then \fBless\fR (or
-\fBcat\fR if less is unavailable).
+\fBcat\fR if less is unavailable). A pager of \fBkompare\fR is run as
+\fBkompare -o -\fR and receives an uncolored patch.
 
 .TP
 .B \-\-editmenu
