@@ -508,6 +508,17 @@ func TestInfoStore_Remove(t *testing.T) {
 	require.NoError(t, os.Remove(filePath))
 }
 
+func TestInfoStore_Count(t *testing.T) {
+	t.Parallel()
+
+	v := NewInfoStore("", nil, newTestLogger())
+	assert.Equal(t, 0, v.Count())
+
+	v.OriginsByPackage["a"] = OriginInfoByURL{}
+	v.OriginsByPackage["b"] = OriginInfoByURL{}
+	assert.Equal(t, 2, v.Count())
+}
+
 func TestInfoStore_CleanOrphans(t *testing.T) {
 	t.Parallel()
 	type fields struct {

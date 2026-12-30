@@ -35,6 +35,8 @@ type Store interface {
 	Load() error
 	// Save saves the VCS info to disk.
 	Save() error
+	// Count returns the number of packages with saved VCS info.
+	Count() int
 }
 
 // InfoStore is a collection of OriginInfoByURL by Package.
@@ -259,6 +261,13 @@ func (v *InfoStore) needsUpdate(ctx context.Context, infos OriginInfoByURL) bool
 			}
 		}
 	}
+}
+
+func (v *InfoStore) Count() int {
+	v.mux.Lock()
+	defer v.mux.Unlock()
+
+	return len(v.OriginsByPackage)
 }
 
 func (v *InfoStore) Save() error {

@@ -73,6 +73,14 @@ func downloadGitRepo(ctx context.Context, cmdBuilder exe.GitCmdBuilder,
 	return newClone, nil
 }
 
+func PkgbuildRepoClone(ctx context.Context, cmdBuilder exe.GitCmdBuilder,
+	cloneURL, name, dest string,
+) error {
+	_, err := downloadGitRepo(ctx, cmdBuilder, cloneURL, name, dest, false)
+
+	return err
+}
+
 func getURLName(pkg db.IPackage) string {
 	name := pkg.Base()
 	if name == "" {

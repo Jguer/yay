@@ -18,6 +18,10 @@ func (m *Mock) ToUpgrade(ctx context.Context, pkgName string) bool {
 	return slices.Contains(m.ToUpgradeReturn, pkgName)
 }
 
+func (m *Mock) Count() int {
+	return len(m.OriginsByPackage)
+}
+
 func (m *Mock) Update(ctx context.Context, pkgName string, sources []gosrc.ArchString) {
 	m.Updates = append(m.Updates, pkgName)
 }

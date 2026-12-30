@@ -71,6 +71,8 @@ type Configuration struct {
 	UseRPC                 bool   `json:"rpc" lua:"rpc"`
 	DoubleConfirm          bool   `json:"doubleconfirm" lua:"double_confirm"` // confirm install before and after build
 
+	PkgbuildRepos []PkgbuildRepo `json:"-" lua:"pkgbuild_repos"`
+
 	CompletionPath string `json:"-" lua:"-"`
 	VCSFilePath    string `json:"-" lua:"-"`
 	// ConfigPath     string `json:"-"`

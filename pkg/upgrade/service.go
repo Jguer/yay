@@ -79,21 +79,16 @@ func (u *UpgradeService) upGraph(ctx context.Context, graph *topo.Graph[string, 
 		errs = append(errs, err)
 
 		replaced := u.syncReplacedPackageNames(syncUpgrades)
-		if replaced.Cardinality() > 0 {
-			filteredRemote := make(map[string]db.IPackage, len(remote))
-			for name, pkg := range remote {
-				if !replaced.Contains(name) {
-					filteredRemote[name] = pkg
-				}
-			}
-			remote = filteredRemote
-			remoteNames = slices.DeleteFunc(slices.Clone(remoteNames), func(name string) bool {
-				return replaced.Contains(name)
-			})
-		}
+		remote, remoteNames = dropFromRemote(remote, remoteNames, replaced)
 	}
 
+	remoteForVCS := remote
+
 	if u.cfg.Mode.AtLeastAUR() {
+		repoMasked, repoErrs := u.graphPkgbuildRepoUpgrades(ctx, graph, remote, enableDowngrade, filter)
+		errs = append(errs, repoErrs...)
+		remote, remoteNames = dropFromRemote(remote, remoteNames, repoMasked)
+
 		u.log.OperationInfoln(gotext.Get("Searching AUR for updates..."))
 
 		_aurdata, err := u.aurCache.Get(ctx, &aur.Query{Needles: remoteNames, By: aur.Name})
@@ -116,7 +111,7 @@ func (u *UpgradeService) upGraph(ctx context.Context, graph *topo.Graph[string, 
 
 				develUp = UpDevel(ctx, u.log, remote, aurdata, u.vcsStore)
 
-				u.vcsStore.CleanOrphans(remote)
+				u.vcsStore.CleanOrphans(remoteForVCS)
 			}
 		}
 	}
@@ -208,6 +203,98 @@ func (u *UpgradeService) upGraph(ctx context.Context, graph *topo.Graph[string, 
 	return errors.Join(errs...)
 }
 
+func dropFromRemote(remote map[string]db.IPackage, remoteNames []string,
+	drop mapset.Set[string],
+) (filteredRemote map[string]db.IPackage, filteredNames []string) {
+	if drop.Cardinality() == 0 {
+		return remote, remoteNames
+	}
+
+	filtered := make(map[string]db.IPackage, len(remote))
+	for name, pkg := range remote {
+		if !drop.Contains(name) {
+			filtered[name] = pkg
+		}
+	}
+
+	names := slices.DeleteFunc(slices.Clone(remoteNames), func(name string) bool {
+		return drop.Contains(name)
+	})
+
+	return filtered, names
+}
+
+// graphPkgbuildRepoUpgrades returns the installed names owned by a PKGBUILD
+// repo so the caller can keep them out of the AUR query.
+func (u *UpgradeService) graphPkgbuildRepoUpgrades(ctx context.Context,
+	graph *topo.Graph[string, *dep.InstallInfo], remote map[string]db.IPackage,
+	enableDowngrade bool, filter Filter,
+) (masked mapset.Set[string], errs []error) {
+	masked = mapset.NewThreadUnsafeSet[string]()
+	repos := u.grapher.PkgbuildRepos()
+	if repos == nil {
+		return masked, nil
+	}
+
+	for name, localPkg := range remote {
+		entry, ok := repos.GetPackage(name)
+		if !ok {
+			continue
+		}
+
+		masked.Add(name)
+
+		// The -debug split comes from the same build and is not in the AUR either.
+		if debugName := name + "-debug"; remote[debugName] != nil {
+			masked.Add(debugName)
+		}
+
+		localVersion := localPkg.Version()
+
+		devel := u.cfg != nil && u.cfg.Devel && u.vcsStore != nil &&
+			u.vcsStore.ToUpgrade(ctx, name)
+		remoteVersion := entry.Version
+		if devel {
+			remoteVersion = "latest-commit"
+		}
+
+		cmp := db.VerCmp(entry.Version, localVersion)
+		if !devel && (cmp == 0 || (cmp < 0 && !enableDowngrade)) {
+			continue
+		}
+
+		if localPkg.ShouldIgnore() {
+			printIgnoringPackage(u.log, localPkg, remoteVersion)
+
+			continue
+		}
+
+		reason := dep.Explicit
+		if localPkg.Reason() == alpm.PkgReasonDepend {
+			reason = dep.Dep
+		}
+
+		if filter != nil && !filter(&db.Upgrade{
+			Name:          name,
+			RemoteVersion: remoteVersion,
+			Repository:    entry.RepoName,
+			Base:          entry.Pkgbase,
+			LocalVersion:  localVersion,
+			Reason:        localPkg.Reason(),
+		}) {
+			continue
+		}
+
+		if err := u.grapher.GraphPkgbuildRepoUpgrade(
+			ctx, graph, entry, name, localVersion, reason, devel,
+		); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return masked, errs
+}
+
 func (u *UpgradeService) syncReplacedPackageNames(syncUpgrades map[string]db.SyncUpgrade) mapset.Set[string] {
 	replaced := mapset.NewThreadUnsafeSet[string]()
 	for _, up := range syncUpgrades {
@@ -240,15 +327,19 @@ func (u *UpgradeService) graphToUpSlice(graph *topo.Graph[string, *dep.InstallIn
 		}
 
 		switch info.Source {
-		case dep.AUR:
-			aurRepo := "aur"
-			if info.Devel {
-				aurRepo = "devel"
+		case dep.AUR, dep.PkgbuildRepo:
+			repository := info.RepoName
+			if info.Source == dep.AUR {
+				repository = "aur"
+				if info.Devel {
+					repository = "devel"
+				}
 			}
+
 			aurUp.Up = append(aurUp.Up, Upgrade{
 				Name:          name,
 				RemoteVersion: info.Version,
-				Repository:    aurRepo,
+				Repository:    repository,
 				Base:          info.AURBase,
 				LocalVersion:  info.LocalVersion,
 				Reason:        alpmReason,

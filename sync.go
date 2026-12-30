@@ -50,6 +50,10 @@ func syncInstall(ctx context.Context,
 	}
 	grapher.SetTargetMode(run.Cfg.Mode)
 
+	if err := attachPkgbuildRepos(ctx, run, grapher, refreshArg); err != nil {
+		return err
+	}
+
 	graph, err := grapher.GraphFromTargets(ctx, nil, cmdArgs.Targets)
 	if err != nil {
 		return err

@@ -79,7 +79,7 @@ func (p *Package) Base64Signature() string {
 	panic("not implemented")
 }
 
-func (p *Package) Validation() alpm.Validation {
+func (p *Package) Validation() alpm.PkgValidation {
 	panic("not implemented")
 }
 

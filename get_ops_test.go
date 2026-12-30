@@ -20,8 +20,7 @@ import (
 )
 
 func TestPrintPkgbuilds(t *testing.T) {
-	t.Parallel()
-
+	// Run serially because gock modifies http.DefaultTransport.
 	tests := []struct {
 		name    string
 		targets []string

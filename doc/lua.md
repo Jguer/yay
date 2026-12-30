@@ -89,6 +89,67 @@ startup and reports the offending keys/values so misconfigurations fail fast.
 A ready-to-copy example
 lives at [`doc/init.lua`](init.lua).
 
+## PKGBUILD repositories with `yay.opt.pkgbuild_repos`
+
+A PKGBUILD repository is a directory of PKGBUILDs, local or served over git.
+Packages found in one **take priority over the AUR**, both as targets and as
+dependencies, so a repository can mask an AUR package with a custom build.
+Installed packages owned by a repository are upgraded from it on `yay -Syu`
+(or `yay -Sua`), and `yay -Si` shows them. Use `repo/pkg`, for example
+`yay -S yay-pkgbuild/foo`, to name a repository explicitly. Earlier
+repositories (by name) mask later ones. PKGBUILD repositories are configured
+only through `init.lua`.
+
+Assign a table keyed by repository name. Each entry has a `url` and an optional
+`depth`:
+
+```lua
+yay.opt.pkgbuild_repos = {
+  ["yay-pkgbuild"] = {
+    url = "https://github.com/Jguer/yay-PKGBUILD",
+    depth = 3,
+  },
+  -- A local git repository:
+  ["local-git"] = { url = "git+file:///srv/pkgbuild-repo" },
+  -- A plain local directory, used in place with no clone or refresh:
+  ["scratch"] = { url = "file:///home/user/pkgbuilds" },
+}
+```
+
+### `url`
+
+The repository location, following the makepkg source convention. The scheme
+decides how yay treats it:
+
+- `https://`, `ssh://`, scp-style `user@host:path`, `git+file:///…`, and
+  absolute paths ending in `.git` are cloned into `<BuildDir>/.pkgbuild-repos`.
+  The clone is created on first use and pulled on `yay -Sy`, so routine
+  installs work offline. If the pull fails, yay warns and keeps using the
+  existing clone. If a repository's `url` changes, the clone is repointed on
+  the next refresh.
+- `file:///…` and other absolute paths are scanned in place, with no clone and
+  no refresh.
+
+`http://` and `git://` are rejected because they are unauthenticated, and a
+repository's PKGBUILDs run at build time. Relative paths are rejected so a
+repository never depends on the directory yay is run from.
+
+### `depth`
+
+How many directory levels below the repository root yay scans for PKGBUILDs.
+Defaults to `3`. Hidden directories are skipped. Each package directory needs a
+`PKGBUILD` and a committed `.SRCINFO`. yay never generates `.SRCINFO` while
+indexing, because that would execute the PKGBUILD. A directory whose `.SRCINFO`
+is missing or unparseable is skipped with a warning.
+
+### Build directories
+
+Packages build in place in the repository's package directories, so `makepkg`
+writes `src/`, `pkg/` and the built packages there. These directories are left
+out of the clean and diff menus and `CleanAfter`, because they may be your own
+checkout and those run `git reset --hard` and `git clean`. Clean them through
+the repository's own workflow.
+
 ## Logging with `yay.log`
 
 <p class="api-since">Available from yay v13.0.0</p>
@@ -405,7 +466,7 @@ logs the message but cannot roll back anything.
         name          = "pkgname",
         version       = "1.2.3-1",    -- resolved version
         local_version = "1.0.0-1",    -- previously installed ("" if not installed)
-        source        = "aur",        -- "aur" | "sync" | "local" | "srcinfo" | "missing"
+        source        = "aur",        -- "aur" | "sync" | "local" | "srcinfo" | "pkgbuild_repo" | "missing"
         reason        = "explicit",   -- "explicit" | "dependency" | "make_dependency" | "check_dependency" | "unknown"
       },
       -- one entry per package yay resolved; sorted alphabetically

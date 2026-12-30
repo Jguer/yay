@@ -10,17 +10,18 @@
 # Claudio Yanez, 2025
 # prflr88 <prflr88@gmail.com>, 2025
 # Lito Parra, 2026
-#
+# Ángel Aceña, 2026
+# Violeta Tejera, 2026
+# 
 msgid ""
 msgstr ""
-"Last-Translator: Lito Parra, 2026\n"
+"Last-Translator: Violeta Tejera, 2026\n"
 "Language-Team: Spanish (https://app.transifex.com/yay-1/teams/123732/es/)\n"
-"Language: es\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? "
-"1 : 2;\n"
+"Language: es\n"
+"Plural-Forms: nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;\n"
 "X-Generator: xgotext\n"
 
 #: clean.go:99
@@ -112,7 +113,8 @@ msgstr ""
 
 #: vote.go:51
 msgid ""
-"%s: please set AUR_USERNAME and AUR_PASSWORD environment variables for voting"
+"%s: please set AUR_USERNAME and AUR_PASSWORD environment variables for "
+"voting"
 msgstr ""
 "%s: por favor, configure las variables de entorno AUR_USERNAME y "
 "AUR_PASSWORD para votar"
@@ -163,46 +165,45 @@ msgstr "Añade %s o %s a tus variables de entorno"
 
 #: cmd.go:197
 msgid "Always build all AUR packages"
-msgstr ""
+msgstr "Compila siempre todos los paquetes del AUR"
 
 #: cmd.go:199
 msgid "Always build all AUR packages even if installed"
 msgstr ""
+"Compila siempre todos los paquetes del AUR aún si están desactualizados"
 
 #: cmd.go:196
-#, fuzzy
 msgid "Always build target packages"
-msgstr "Diez paquetes más grandes:"
+msgstr "Compila siempre los paquetes objetivo"
 
 #: cmd.go:202
 msgid "Always download pkgbuilds of all AUR packages"
-msgstr ""
+msgstr "Descarga siempre los pkgbuilds de todos los paquetes del AUR"
 
 #: cmd.go:200
 msgid "Always download pkgbuilds of targets"
-msgstr ""
+msgstr "Descarga siempre los pkgbuilds de los objetivos"
 
 #: cmd.go:183
-#, fuzzy
 msgid "Ask to remove makedepends after install"
-msgstr "¿Borrar dependencias de instalación después de instalar?"
+msgstr "Solicita eliminar makedepends tras la instalación"
 
 #: cmd.go:184
-#, fuzzy
 msgid "Ask to remove makedepends after install(\"Y\" as default)"
-msgstr "¿Borrar dependencias de instalación después de instalar?"
+msgstr "Solicita eliminar makedepends tras la instalación (\"S\" por defecto)"
 
 #: cmd.go:146
 msgid "Assume targets are from the AUR"
-msgstr ""
+msgstr "Supón que los objetivos son del AUR"
 
 #: cmd.go:145
 msgid "Assume targets are from the repositories"
-msgstr ""
+msgstr "Supón que los objetivos son de los repositorios"
 
 #: cmd.go:205
 msgid "Automatically resolve conflicts using pacman's ask flag"
 msgstr ""
+"Resuelve los conflictos automaticamente usando la opción ask de pacman"
 
 #: main.go:65
 msgid "Avoid running yay as root/sudo."
@@ -210,13 +211,15 @@ msgstr "Evite ejecutar yay como superusuario. root/sudo."
 
 #: cmd.go:53
 msgid "Build and install a PKGBUILD"
-msgstr ""
+msgstr "Compila y instala un PKGBUILD"
 
 #: cmd.go:150
 msgid ""
 "Causes the following options to be saved back to the\n"
 "config file when used"
 msgstr ""
+"Provoca que las siguientes opciones se guarden al\n"
+"archivo de configuración al ser utilizado"
 
 #: pkg/dep/dep_graph.go:67
 msgid "Check Dependency"
@@ -227,9 +230,9 @@ msgid "Check Deps"
 msgstr "Dependencias de verificación"
 
 #: cmd.go:195
-#, fuzzy
 msgid "Check development packages during sysupgrade"
-msgstr "Verificando paquetes de desarrollo..."
+msgstr ""
+"Comprueba los paquetes de desarrollo durante la actualización del sistema"
 
 #: pkg/upgrade/service.go:115
 msgid "Checking development packages..."
@@ -265,7 +268,7 @@ msgstr "¿Diffs a mostrar?"
 
 #: cmd.go:154
 msgid "Directory used to download and run PKGBUILDS"
-msgstr ""
+msgstr "Directorio a utilizar para descargar y ejecutar PKGBUILDS"
 
 #: pkg/settings/migrations.go:25
 msgid "Disable 'provides' setting by default"
@@ -273,7 +276,7 @@ msgstr "Deshabilitar ajuste «provee» por omisión "
 
 #: cmd.go:63
 msgid "Display system package statistics"
-msgstr ""
+msgstr "Muestra las estadísticas de los paquetes del sistema"
 
 #: clean.go:94
 msgid "Do you want to remove ALL AUR packages from cache?"
@@ -288,9 +291,8 @@ msgid "Do you want to remove all other AUR packages from cache?"
 msgstr "¿Quieres borrar los otros paquetes del AUR de la caché?"
 
 #: cmd.go:186
-#, fuzzy
 msgid "Don't remove makedepends after install"
-msgstr "¿Borrar dependencias de instalación después de instalar?"
+msgstr "No elimines makedepends después de la instalación"
 
 #: pkg/menus/edit_menu.go:61
 msgid "Edit PKGBUILD with?"
@@ -298,7 +300,7 @@ msgstr "¿Editar PKGBUILD con?"
 
 #: cmd.go:155
 msgid "Editor to use when editing PKGBUILDs"
-msgstr ""
+msgstr "Editor a utilizar para editar PKGBUILDs"
 
 #: pkg/query/errors.go:13
 msgid "Error during AUR search: %s\n"
@@ -343,7 +345,7 @@ msgstr "Paquetes del AUR marcados como desactualizados:"
 
 #: cmd.go:56
 msgid "Force download for existing ABS packages"
-msgstr ""
+msgstr "Fuerza la descarga para paquetes ABS existentes"
 
 #: print.go:90
 msgid "Foreign installed packages: %s"
@@ -360,18 +362,19 @@ msgstr "GenDB finalizó. Ningún paquete fue instalado"
 #: cmd.go:73
 msgid "Generates development package DB used for updating"
 msgstr ""
+"Genera la BD de paquetes de desarrollo utilizada para las actualizaciones"
 
 #: cmd.go:180
 msgid "Give the option to clean build PKGBUILDS"
-msgstr ""
+msgstr "Da la opción de compilar PKGBUILDs de manera limpia"
 
 #: cmd.go:182
 msgid "Give the option to edit/view PKGBUILDS"
-msgstr ""
+msgstr "Da la opción de editar/ver PKGBUILDs"
 
 #: cmd.go:181
 msgid "Give the option to show diffs for build files"
-msgstr ""
+msgstr "Da la opción de mostrar diffs para los archivos de compilación"
 
 #: print.go:36
 msgid "Groups"
@@ -379,12 +382,14 @@ msgstr "Grupos"
 
 #: cmd.go:141
 msgid "If no operation is specified 'yay -Syu' will be performed"
-msgstr ""
+msgstr "Si no se especifica ninguna operación \"yay -Syu\" será utilizado"
 
 #: cmd.go:142
 msgid ""
 "If no operation is specified and targets are provided, -Y will be assumed"
 msgstr ""
+"Si no se especifica ninguna operación y se proporcionan objetivos, \"yay "
+"-T\" será utilizado"
 
 #: pkg/sync/srcinfo/pgp/keys.go:88
 msgid "Import?"
@@ -396,7 +401,7 @@ msgstr "Importando llaves con gpg..."
 
 #: cmd.go:189
 msgid "Keep pkg/ and src/ after building packages"
-msgstr ""
+msgstr "Mantén pkg/ y src/ después de compilar los paquetes"
 
 #: print.go:46
 msgid "Keywords"
@@ -412,11 +417,11 @@ msgstr "Licencias"
 
 #: cmd.go:192
 msgid "List each search result on its own line"
-msgstr ""
+msgstr "Lista cada resultado de búsqueda en su propia línea"
 
 #: cmd.go:193
 msgid "List each search result on two lines, like pacman"
-msgstr ""
+msgstr "Lista cada resultado de búsqueda en dos líneas, como hace pacman"
 
 #: pkg/dep/dep_graph.go:81
 msgid "Local"
@@ -424,11 +429,11 @@ msgstr "Local"
 
 #: cmd.go:203
 msgid "Look for matching providers when searching for packages"
-msgstr ""
+msgstr "Buscar coincidencias en los proveedores a la hora de buscar paquetes"
 
 #: cmd.go:209
 msgid "Loop sudo calls in the background to avoid timeout"
-msgstr ""
+msgstr "Loopea llamadas a sudo de fondo para evitar timeout"
 
 #: print.go:48
 msgid "Maintainer"
@@ -436,7 +441,7 @@ msgstr "Responsable"
 
 #: pkg/dep/dep_graph.go:66
 msgid "Make Dependency"
-msgstr "Crear dependencia"
+msgstr "Dependencia de Make"
 
 #: print.go:40
 msgid "Make Deps"
@@ -444,7 +449,7 @@ msgstr "Dependencias de compilación"
 
 #: cmd.go:168
 msgid "Max amount of packages to query per AUR request"
-msgstr ""
+msgstr "Máxima cantidad de paquetes a solicitar por consulta del AUR"
 
 #: pkg/dep/dep_graph.go:83
 msgid "Missing"
@@ -459,13 +464,12 @@ msgid "Name"
 msgstr "Nombre"
 
 #: cmd.go:133
-#, fuzzy
 msgid "New operations:"
-msgstr "operación no implementada"
+msgstr "Nuevas operaciones:"
 
 #: cmd.go:144
 msgid "New options:"
-msgstr ""
+msgstr "Nuevas opciones:"
 
 #: pkg/dep/dep_graph.go:444 pkg/dep/dep_graph.go:586 query.go:98
 msgid "No AUR package found for"
@@ -478,6 +482,8 @@ msgstr "No se encontró un paquete para"
 #: clean.go:83
 msgid "No valid pacman cache directories found. Skipping cache clean."
 msgstr ""
+"No se encontraron directorios caché de pacman válidos. Omitiendo la limpieza"
+" de caché."
 
 #: print.go:229
 msgid "None"
@@ -485,7 +491,7 @@ msgstr "Ninguno"
 
 #: cmd.go:65
 msgid "Only show titles when printing news"
-msgstr ""
+msgstr "Muestra títulos únicamente cuando se impriman notícias"
 
 #: print.go:39
 msgid "Optional Deps"
@@ -542,27 +548,27 @@ msgstr "Paquetes a instalar (ej..: 1 2 3, 1-3 or ^4)"
 
 #: cmd.go:156
 msgid "Pass arguments to editor"
-msgstr ""
+msgstr "Pasar argumentos al editor"
 
 #: cmd.go:161
 msgid "Pass arguments to git"
-msgstr ""
+msgstr "Pasar argumentos a git"
 
 #: cmd.go:163
 msgid "Pass arguments to gpg"
-msgstr ""
+msgstr "Pasar argumentos a gpg"
 
 #: cmd.go:158
 msgid "Pass arguments to makepkg"
-msgstr ""
+msgstr "Pasar argumentos a makepkg"
 
 #: cmd.go:208
 msgid "Pass arguments to sudo"
-msgstr ""
+msgstr "Pasar argumentos a sudo"
 
 #: cmd.go:149
 msgid "Permanent configuration options:"
-msgstr ""
+msgstr "Opciones de configuración permanentes:"
 
 #: print.go:49
 msgid "Popularity"
@@ -570,19 +576,19 @@ msgstr "Popularidad"
 
 #: cmd.go:64
 msgid "Print arch news"
-msgstr ""
+msgstr "Imprime las noticias de arch"
 
 #: cmd.go:62
 msgid "Print current yay configuration"
-msgstr ""
+msgstr "Imprime la configuración actual de yay"
 
 #: cmd.go:61
 msgid "Print default yay configuration"
-msgstr ""
+msgstr "Imprime la configuración por defecto de yay"
 
 #: cmd.go:57
 msgid "Print pkgbuild of packages"
-msgstr ""
+msgstr "Imprime el pkgbuild de los paquetes"
 
 #: pkg/menus/diff_menu.go:213 pkg/menus/edit_menu.go:143
 msgid "Proceed with install?"
@@ -590,7 +596,7 @@ msgstr "¿Proceder con la instalación?"
 
 #: cmd.go:204
 msgid "Prompt to import PGP keys from PKGBUILDs"
-msgstr ""
+msgstr "Solicita importar claves PGP de los PKGBUILDs"
 
 #: print.go:37
 msgid "Provides"
@@ -598,25 +604,24 @@ msgstr "Provee"
 
 #: cmd.go:68
 msgid "Remove a vote from AUR package(s)"
-msgstr ""
+msgstr "Elimina un voto de uno(s) repositorio(s) del AUR"
 
 #: pkg/sync/workdir/preparer.go:125
 msgid "Remove make dependencies after install?"
 msgstr "¿Borrar dependencias de instalación después de instalar?"
 
 #: cmd.go:185
-#, fuzzy
 msgid "Remove makedepends after install"
-msgstr "¿Borrar dependencias de instalación después de instalar?"
+msgstr "Elimina makedepends después de instalar"
 
 #: cmd.go:188
-#, fuzzy
 msgid "Remove package sources after successful install"
-msgstr "¿Borrar dependencias de instalación después de instalar?"
+msgstr ""
+"Elimina las fuentes de lo paquetes después de una instalación correcta"
 
 #: cmd.go:72
 msgid "Remove unneeded dependencies (-cc to ignore optdepends)"
-msgstr ""
+msgstr "Elimina dependencias innecesarias (-cc para ignorar optdepends)"
 
 #: print.go:43
 msgid "Replaces"
@@ -631,9 +636,8 @@ msgid "Repository AUR"
 msgstr "Repositorio AUR"
 
 #: pkg/settings/migrations.go:45
-#, fuzzy
 msgid "Reset 'sortby' setting to default"
-msgstr "Deshabilitar ajuste «provee» por omisión "
+msgstr "Reinicia el ajuste \"sortby\" a su estado por defecto"
 
 #: pkg/dep/dep_graph.go:82
 msgid "SRCINFO"
@@ -641,7 +645,7 @@ msgstr "SRCINFO"
 
 #: cmd.go:171
 msgid "Search for packages using a specified field"
-msgstr ""
+msgstr "Busca paquetes utilizando un campo en específico"
 
 #: pkg/upgrade/service.go:97
 msgid "Searching AUR for updates..."
@@ -654,30 +658,33 @@ msgstr "Buscando actualizaciones en los repositorios..."
 #: cmd.go:172
 msgid "Set a predetermined answer for the clean build menu"
 msgstr ""
+"Establece una respuesta por defecto para el menú de compilación limpia"
 
 #: cmd.go:173
 msgid "Set a predetermined answer for the diff menu"
-msgstr ""
+msgstr "Establece una respuesta por defecto para el menú de diff"
 
 #: cmd.go:174
 msgid "Set a predetermined answer for the edit pkgbuild menu"
 msgstr ""
+"Establece una respuesta por defecto para el menú de edición de PKGBUILD"
 
 #: cmd.go:175
 msgid "Set a predetermined answer for the upgrade menu"
 msgstr ""
+"Establece una respuesta predeterminada para el menú de actualizaciones"
 
 #: cmd.go:152
 msgid "Set an alternative AUR URL"
-msgstr ""
+msgstr "Establece una dirección del AUR alternativa"
 
 #: cmd.go:153
 msgid "Set an alternative URL for the AUR /rpc endpoint"
-msgstr ""
+msgstr "Establecer una URL alternativa para el endpoint AUR /rpc"
 
 #: pkg/menus/diff_menu.go:104
 msgid "Showing diff for %s"
-msgstr ""
+msgstr "Mostrando diff para %s"
 
 #: pkg/query/query_builder.go:273
 msgid "Showing repo packages only"
@@ -685,11 +692,11 @@ msgstr "Mostrando solamente paquetes de los repositorios"
 
 #: cmd.go:190
 msgid "Shows AUR's packages first and then repository's"
-msgstr ""
+msgstr "Muestra los paquetes del AUR primero y luego los del repositorio"
 
 #: cmd.go:191
 msgid "Shows repository's packages first and then AUR's"
-msgstr ""
+msgstr "Muestra primero los paquetes del repositorio y luego los del AUR"
 
 #: print.go:95
 msgid "Size of pacman cache %s: %s"
@@ -702,10 +709,12 @@ msgstr "Tamaño de la cache de yay %s:%s"
 #: cmd.go:198
 msgid "Skip package build if in cache and up to date"
 msgstr ""
+"Omite la compilación del paquete si se encuentra en caché y actualizado"
 
 #: cmd.go:201
 msgid "Skip pkgbuild download if in cache and up to date"
 msgstr ""
+"Omite la descarga de PKGBUILD(s) si se encuentran en caché y actualizados"
 
 #: print.go:62
 msgid "Snapshot URL"
@@ -714,6 +723,7 @@ msgstr "URL de snapshot"
 #: cmd.go:170
 msgid "Sort AUR results by a specific field during search"
 msgstr ""
+"Filtra los resultados del AUR por un campo específico durante la búsqueda"
 
 #: pkg/dep/dep_graph.go:80
 msgid "Sync"
@@ -738,7 +748,7 @@ msgstr ""
 
 #: cmd.go:169
 msgid "Time in days to refresh completion cache"
-msgstr ""
+msgstr "Tiempo en días para refrescar la caché de finalización"
 
 #: print.go:92
 msgid "Total Size occupied by packages: %s"
@@ -774,37 +784,39 @@ msgstr "No se puede eliminar %s: %s"
 
 #: cmd.go:176
 msgid "Unset the answer for the clean build menu"
-msgstr ""
+msgstr "Desmarca la respuesta para el menú de compilación limpia"
 
 #: cmd.go:177
 msgid "Unset the answer for the edit diff menu"
-msgstr ""
+msgstr "Desmarca la respuesta para el menú de edición de diff"
 
 #: cmd.go:178
 msgid "Unset the answer for the edit pkgbuild menu"
-msgstr ""
+msgstr "Desmarca la respuesta para el menú de edición de PKGBUILD"
 
 #: cmd.go:179
 msgid "Unset the answer for the upgrade menu"
-msgstr ""
+msgstr "Desmarca la respuesta para el menú de actualizaciones"
 
 #: cmd.go:116
 msgid "Usage:"
-msgstr ""
+msgstr "Uso:"
 
 #: cmd.go:219
 msgid ""
 "Usage: %s %s\n"
 "options:\n"
 msgstr ""
+"Uso: %s %s\n"
+"opciones:\n"
 
 #: cmd.go:166
 msgid "Use the default makepkg.conf"
-msgstr ""
+msgstr "Usa el makepkg.conf por defecto"
 
 #: cmd.go:60
 msgid "Used for completions"
-msgstr ""
+msgstr "Usado para finalizaciones"
 
 #: print.go:32
 msgid "Version"
@@ -812,7 +824,7 @@ msgstr "Versión"
 
 #: cmd.go:69
 msgid "Vote for AUR package(s)"
-msgstr ""
+msgstr "Vota por un(os) paquete(s) del AUR"
 
 #: print.go:50
 msgid "Votes"
@@ -868,10 +880,12 @@ msgstr ""
 msgid ""
 "did you mean yay -Scc (clean caches) or yay -Ycc (clean orphaned packages)?"
 msgstr ""
+"quisiste decir yay -Scc (limpiar cachés) o yay -Ycc (limpiar paquetes "
+"huérfanos)?"
 
 #: cmd.go:48
 msgid "dir"
-msgstr ""
+msgstr "directorio"
 
 #: pkg/menus/edit_menu.go:110
 msgid "editor did not exit successfully, aborting: %s"
@@ -915,7 +929,7 @@ msgstr "error al reiniciar en %s: %s"
 
 #: pkg/sync/build/errors.go:58
 msgid "error updating package install reason to %s"
-msgstr "error al actualizar el paquete motivo de instalación para %s"
+msgstr "error al actualizar el paquete debido a %s"
 
 #: pkg/sync/build/errors.go:53
 msgid "explicit"
@@ -951,15 +965,15 @@ msgstr "no se pudo recuperar el aur Cache"
 
 #: cmd.go:111
 msgid "file(s)"
-msgstr ""
+msgstr "archivo(s)"
 
 #: cmd.go:160
 msgid "git command to use"
-msgstr ""
+msgstr "comando de git a utilizar"
 
 #: cmd.go:162
 msgid "gpg command to use"
-msgstr ""
+msgstr "comando de gpg a utilizar"
 
 #: pkg/upgrade/sources.go:28
 msgid "ignoring package devel upgrade (no AUR info found):"
@@ -976,9 +990,8 @@ msgid "invalid number: %s"
 msgstr "número no válido: %s"
 
 #: pkg/settings/parser/parser.go:669
-#, fuzzy
 msgid "invalid option"
-msgstr "opción no válida «%s»"
+msgstr "opción no válida"
 
 #: pkg/settings/parser/parser.go:173
 msgid "invalid option '%s'"
@@ -998,11 +1011,11 @@ msgstr "valor no válido: %d no está entre %d y %d"
 
 #: cmd.go:157
 msgid "makepkg command to use"
-msgstr ""
+msgstr "comando de makepkg a utilizar"
 
 #: cmd.go:165
 msgid "makepkg.conf file to use"
-msgstr ""
+msgstr "archivo makepkg.cong a utilizar"
 
 #: pkg/text/input.go:48
 msgid "no"
@@ -1013,9 +1026,8 @@ msgid "no keys to import"
 msgstr "ninguna llave por importar"
 
 #: pkg/query/errors.go:26
-#, fuzzy
 msgid "no package found for targets"
-msgstr "No se encontró un paquete para"
+msgstr "no se encontró un paquete para los objetivos"
 
 #: pkg/query/errors.go:20
 msgid "no query was executed"
@@ -1038,19 +1050,16 @@ msgid "only one target is allowed"
 msgstr "sólo se permite un objetivo"
 
 #: cmd.go:112
-#, fuzzy
 msgid "operation"
-msgstr "operación no implementada"
+msgstr "operación"
 
 #: cmd.go:121
-#, fuzzy
 msgid "operations:"
-msgstr "operación no implementada"
+msgstr "operaciones:"
 
 #: cmd.go:113 cmd.go:47
-#, fuzzy
 msgid "options"
-msgstr "Dependencias opcionales"
+msgstr "opciones"
 
 #: pkg/upgrade/service.go:359
 msgid "package"
@@ -1072,17 +1081,16 @@ msgid "package not found in repos"
 msgstr "paquete no encontrado en los repositorios "
 
 #: cmd.go:114 cmd.go:49
-#, fuzzy
 msgid "package(s)"
-msgstr "paquete"
+msgstr "paquete(s)"
 
 #: cmd.go:159
 msgid "pacman command to use"
-msgstr ""
+msgstr "comando de pacman a utilizar"
 
 #: cmd.go:164
 msgid "pacman.conf file to use"
-msgstr ""
+msgstr "archivo pacman.conf a utilizar"
 
 #: pkg/sync/srcinfo/pgp/keys.go:100
 msgid "problem importing keys"
@@ -1102,7 +1110,7 @@ msgstr "necesario para"
 
 #: cmd.go:207
 msgid "sudo command to use"
-msgstr ""
+msgstr "comando de sudo a utilizar"
 
 #: pkg/sync/build/errors.go:43
 msgid "the PKGDEST for %s is listed by makepkg but does not exist: %s"
@@ -1110,7 +1118,7 @@ msgstr "el PKGDEST para %s está listado por makepkg pero no existe: %s"
 
 #: pkg/settings/parser/parser.go:666
 msgid "the clean command requires an operation to be specified"
-msgstr ""
+msgstr "el comando de limpiar requiere que se especifique una opción"
 
 #: pkg/sync/sync.go:50
 msgid "there is nothing to do"
@@ -1130,11 +1138,13 @@ msgstr "versión-desconocida"
 
 #: cmd.go:224
 msgid "use 'yay {-h --help}' for global options"
-msgstr ""
+msgstr "utilize \"yay {-h --help}\" para opciones globales"
 
 #: cmd.go:139
 msgid "use 'yay {-h --help}' with an operation for available options"
 msgstr ""
+"utilize \"yay {-h --help}\" con una operación para ver las opciones "
+"disponibles"
 
 #: pkg/text/input.go:47
 msgid "yes"

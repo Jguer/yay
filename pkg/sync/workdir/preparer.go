@@ -39,6 +39,9 @@ type Hook struct {
 	Name   string
 	Hookfn HookFn
 	Type   HookType
+	// SkipRepoManaged keeps hooks that reset or clean git state away from
+	// PKGBUILD repo checkouts, which hold the user's own work.
+	SkipRepoManaged bool
 }
 
 type Preparer struct {
@@ -72,17 +75,19 @@ func NewPreparer(dbExecutor db.Executor, cmdBuilder exe.ICmdBuilder,
 
 	if cfg.CleanMenu {
 		preper.hooks = append(preper.hooks, Hook{
-			Name:   "clean",
-			Hookfn: menus.CleanFn,
-			Type:   PreDownloadSourcesHook,
+			Name:            "clean",
+			Hookfn:          menus.CleanFn,
+			Type:            PreDownloadSourcesHook,
+			SkipRepoManaged: true,
 		})
 	}
 
 	if cfg.DiffMenu {
 		preper.hooks = append(preper.hooks, Hook{
-			Name:   "diff",
-			Hookfn: menus.DiffFn,
-			Type:   PreDownloadSourcesHook,
+			Name:            "diff",
+			Hookfn:          menus.DiffFn,
+			Type:            PreDownloadSourcesHook,
+			SkipRepoManaged: true,
 		})
 	}
 
@@ -97,15 +102,22 @@ func NewPreparer(dbExecutor db.Executor, cmdBuilder exe.ICmdBuilder,
 	return preper
 }
 
-func (preper *Preparer) ShouldCleanAURDirs(run *runtime.Runtime, pkgBuildDirs map[string]string) build.PostInstallHookFunc {
-	if !preper.cfg.CleanAfter || len(pkgBuildDirs) == 0 {
+func (preper *Preparer) ShouldCleanAURDirs(run *runtime.Runtime, pkgBuildDirs map[string]string,
+	targets []map[string]*dep.InstallInfo,
+) build.PostInstallHookFunc {
+	if !preper.cfg.CleanAfter {
 		return nil
 	}
 
-	preper.log.Debugln("added post install hook to clean up AUR dirs", pkgBuildDirs)
+	cleanDirs := dropRepoManagedDirs(pkgBuildDirs, targets)
+	if len(cleanDirs) == 0 {
+		return nil
+	}
+
+	preper.log.Debugln("added post install hook to clean up AUR dirs", cleanDirs)
 
 	return func(ctx context.Context) error {
-		cleanAfter(ctx, run, run.CmdBuilder, pkgBuildDirs)
+		cleanAfter(ctx, run, run.CmdBuilder, cleanDirs)
 		return nil
 	}
 }
@@ -202,9 +214,8 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 					aurBasesToClone.Add(pkgBase)
 				}
 				pkgBuildDirsByBase[pkgBase] = pkgBuildDir
-			case dep.SrcInfo:
-				pkgBase := info.AURBase
-				pkgBuildDirsByBase[pkgBase] = info.SrcinfoPath
+			case dep.SrcInfo, dep.PkgbuildRepo:
+				pkgBuildDirsByBase[info.AURBase] = info.SrcinfoPath
 			}
 		}
 	}
@@ -219,7 +230,8 @@ func (preper *Preparer) PrepareWorkspace(ctx context.Context,
 		return pkgBuildDirsByBase, nil
 	}
 
-	if err := mergePkgbuilds(ctx, preper.cmdBuilder, pkgBuildDirsByBase); err != nil {
+	if err := mergePkgbuilds(ctx, preper.cmdBuilder,
+		dropRepoManagedDirs(pkgBuildDirsByBase, targets)); err != nil {
 		return nil, err
 	}
 
