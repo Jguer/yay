@@ -163,14 +163,6 @@ func TestGrapher_GraphFromTargets_jellyfin(t *testing.T) {
 						Maintainer:   "z3ntu",
 					},
 				},
-				{
-					"dotnet-sdk-6.0": {
-						Source:     Sync,
-						Reason:     MakeDep,
-						Version:    "6.0.100-1",
-						SyncDBName: "community",
-					},
-				},
 			},
 			wantErr: false,
 		},

@@ -118,7 +118,7 @@ type Grapher struct {
 	repoPkgCache    map[*pkgbuildrepo.Entry][]*aurc.Pkg
 	fullGraph       bool // If true, the graph will include all dependencies including already installed ones or repo
 	noConfirm       bool // If true, the graph will not prompt for confirmation
-	noDeps          bool // If true, the graph will not include dependencies
+	noDeps          bool // If true, the graph will not include dependencies, make or check dependencies
 	noCheckDeps     bool // If true, the graph will not include check dependencies
 	needed          bool // If true, the graph will only include packages that are not installed
 	rebuildTreePkgs map[string]db.IPackage
@@ -554,7 +554,7 @@ func (g *Grapher) AddDepsForPkgs(ctx context.Context, pkgs []*aur.Pkg, graph *to
 }
 
 func (g *Grapher) addDepNodes(ctx context.Context, pkg *aur.Pkg, graph *topo.Graph[string, *InstallInfo]) {
-	if len(pkg.MakeDepends) > 0 {
+	if !g.noDeps && len(pkg.MakeDepends) > 0 {
 		g.addNodes(ctx, graph, pkg.Name, pkg.MakeDepends, MakeDep)
 	}
 

@@ -478,3 +478,31 @@ func TestGrapher_FindDepsFromAURSatisfiesMissingAndErrorPaths(t *testing.T) {
 	found, _ := grapher.findDepsFromAUR(context.Background(), graph, "root", []string{"dep-lib"})
 	require.Len(t, found, 1)
 }
+
+func TestGrapher_GraphFromAURNoDepsSkipsMakeDeps(t *testing.T) {
+	t.Parallel()
+
+	logger := text.NewLogger(io.Discard, io.Discard, strings.NewReader(""), true, "test")
+	dbExecutor := &mock.DBExecutor{
+		LocalPackageFn: func(string) mock.IPackage { return nil },
+	}
+
+	grapher := NewGrapher(dbExecutor, &mockaur.MockAUR{
+		GetFn: func(ctx context.Context, query *aur.Query) ([]aur.Pkg, error) {
+			return []aur.Pkg{{
+				Name:         "amtterm",
+				Version:      "1",
+				Depends:      []string{"dep"},
+				MakeDepends:  []string{"vte3"},
+				CheckDepends: []string{"checkdep"},
+			}}, nil
+		},
+	}, false, false, true, false, false, logger)
+
+	graph, err := grapher.GraphFromAUR(context.Background(), nil, []string{"amtterm"})
+	require.NoError(t, err)
+	require.True(t, graph.Exists("amtterm"))
+	require.False(t, graph.Exists("vte3"))
+	require.False(t, graph.Exists("dep"))
+	require.False(t, graph.Exists("checkdep"))
+}
