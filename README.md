@@ -125,6 +125,8 @@ pacman -S --needed git base-devel yay
   session. Set `pager` in `config.json` or `yay.opt.pager` in `init.lua`, or
   set `PAGER` to override the default (`less`, or `cat` if less is unavailable).
   Example: `yay.opt.pager = "delta"` or `export PAGER=less`.
+  `kompare` is also supported: a bare `kompare` pager is run as `kompare -o -`
+  and receives an uncolored patch.
 
 - **yay is not asking me to edit PKGBUILDS, and I don't like the diff menu! What can I do?**
 
